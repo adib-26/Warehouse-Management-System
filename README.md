@@ -31,6 +31,12 @@ NovaLedger is designed for organizations that require secure and efficient inven
 
 ---
 
+# Application Preview
+
+![NovaLedger dashboard showing stock totals, low-stock items, and recent warehouse activity](docs/application-preview.png)
+
+---
+
 # Project Structure
 
 ```text

@@ -188,7 +188,10 @@ stats_router = APIRouter()
 
 
 @stats_router.get("")
-def get_stats(user: dict = Depends(require_permission("reports", "read"))):
+def get_stats(
+    activity_days: int = Query(default=7, ge=1, le=90),
+    user: dict = Depends(require_permission("reports", "read")),
+):
     conn = get_db()
     cur = conn.cursor()
 
@@ -207,10 +210,22 @@ def get_stats(user: dict = Depends(require_permission("reports", "read"))):
         "WHERE deleted=0 AND archived=0 AND is_forecast_test=0 AND quantity <= low_stock"
     ).fetchone()[0]
 
+    activity_window = activity_days - 1
     recent_activity = cur.execute(
         "SELECT COUNT(*) FROM movements m JOIN products p ON p.id=m.product_id "
-        "WHERE p.is_forecast_test=0 AND m.created_at >= datetime('now', '-7 days')"
+        "WHERE p.is_forecast_test=0 "
+        "AND m.created_at >= DATE_SUB(UTC_DATE(), INTERVAL ? DAY)",
+        (activity_window,),
     ).fetchone()[0]
+
+    activity_by_day = cur.execute(
+        "SELECT date(m.created_at) AS activity_date, COUNT(*) AS total "
+        "FROM movements m JOIN products p ON p.id=m.product_id "
+        "WHERE p.is_forecast_test=0 "
+        "AND m.created_at >= DATE_SUB(UTC_DATE(), INTERVAL ? DAY) "
+        "GROUP BY date(m.created_at) ORDER BY activity_date",
+        (activity_window,),
+    ).fetchall()
 
     conn.close()
 
@@ -219,4 +234,6 @@ def get_stats(user: dict = Depends(require_permission("reports", "read"))):
         "total_stock": total_stock,
         "low_stock_count": low_stock_count,
         "recent_activity": recent_activity,
+        "activity_days": activity_days,
+        "activity_by_day": [dict(row) for row in activity_by_day],
     }

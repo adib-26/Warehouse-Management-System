@@ -1149,13 +1149,16 @@ dialog::backdrop {
   .summary-band__grid { grid-template-columns: minmax(0, 1fr); }
 }
 .summary-cell {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
   padding: 16px 20px 18px;
   background: var(--paper);
+  cursor: pointer;
 }
+.summary-cell:hover { background: var(--bg-surface-hover); }
 .summary-cell__label {
   font-family: var(--font-mono);
   font-size: 0.66rem;
@@ -1174,6 +1177,18 @@ dialog::backdrop {
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
+.summary-cell__metric-link {
+  color: inherit;
+  text-decoration: none;
+}
+.summary-cell__metric-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.summary-cell__metric-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+.summary-cell__metric-link:focus-visible { outline: none; }
+.summary-cell__metric-link:focus-visible::after { outline: 2px solid currentColor; outline-offset: -3px; }
 .summary-cell__action { margin: auto 0 0; }
 /* Something is short: the whole cell switches to red ink. */
 .summary-cell--alarm .summary-cell__label,
@@ -1237,7 +1252,11 @@ dialog::backdrop {
   gap: 16px;
   padding: 11px 0;
   border-bottom: 1px solid var(--border);
+  color: inherit;
+  text-decoration: none;
 }
+.stock-ledger__row:hover { background: var(--row-hover); }
+.stock-ledger__row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .stock-ledger__row:last-child { border-bottom: 0; }
 .stock-ledger__id { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .stock-ledger__name { font-size: 0.875rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1264,7 +1283,11 @@ dialog::backdrop {
   align-items: baseline;
   gap: 2px 16px;
   padding: 10px 0 10px 24px;
+  color: inherit;
+  text-decoration: none;
 }
+.timeline__item:hover .timeline__name { text-decoration: underline; text-underline-offset: 2px; }
+.timeline__item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .timeline__item::before {
   content: "";
   position: absolute;
@@ -1300,6 +1323,111 @@ dialog::backdrop {
   text-transform: uppercase;
   color: var(--muted);
 }
+
+.activity-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 10px 0 8px;
+}
+.activity-range {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  gap: 2px;
+}
+.activity-range__button {
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 600 0.72rem/1.3 var(--font-mono);
+  cursor: pointer;
+}
+.activity-range__button:hover { background: var(--hover-surface); color: var(--text-primary); }
+.activity-range__button.is-active {
+  background: var(--brand);
+  color: var(--brand-ink);
+}
+.activity-range__button:focus-visible,
+.activity-clear:focus-visible,
+.activity-chart__day:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.activity-chart {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  min-height: 98px;
+  padding: 8px 0 11px;
+  border-bottom: 1px solid var(--border);
+}
+.activity-chart--30 { grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 2px; }
+.activity-chart__day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  min-width: 0;
+  padding: 3px 1px 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.activity-chart__day:hover { background: var(--hover-surface); color: var(--text-primary); }
+.activity-chart__day[aria-pressed="true"] { background: var(--highlight); color: var(--text-primary); }
+.activity-chart__bar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: 54px;
+  overflow: hidden;
+  background: var(--hover-surface);
+}
+.activity-chart__bar > span {
+  display: block;
+  width: min(100%, 24px);
+  min-height: 0;
+  background: var(--ink);
+  transition: height var(--transition), background var(--transition);
+}
+.activity-chart__day[aria-pressed="true"] .activity-chart__bar > span { background: var(--brand); }
+.activity-chart__label {
+  display: block;
+  width: 100%;
+  min-height: 1.2em;
+  overflow: hidden;
+  font: 500 0.58rem/1.2 var(--font-mono);
+  text-align: center;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+.activity-chart--30 .activity-chart__label { font-size: 0.52rem; }
+.activity-clear {
+  margin: 8px 0 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 600 0.72rem var(--font-sans);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.activity-clear:hover { color: var(--text-primary); }
+.activity-more {
+  padding: 11px 0 13px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.activity-more a { color: var(--text-primary); font-weight: 600; text-underline-offset: 3px; }
 
 /* ===== Login: brand panel | form =====
    Left, the condensed wordmark and racking mark on label stock, edged with

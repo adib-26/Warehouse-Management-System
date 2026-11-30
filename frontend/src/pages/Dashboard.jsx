@@ -33,33 +33,49 @@ function ArrowIcon() {
  * One band of four figures divided by rules. The low-stock cell turns red and
  * offers a review link while anything is at or below its minimum.
  */
-function SummaryBand({ stats }) {
+function SummaryBand({ stats, activityDays }) {
   const short = Number(stats?.low_stock_count) > 0;
   return (
     <section className="summary-band" aria-label="Stock summary">
       <dl className="summary-band__grid">
         <div className="summary-cell">
           <dt className="summary-cell__label">Total products</dt>
-          <dd className="summary-cell__value">{figure(stats?.total_products)}</dd>
+          <dd className="summary-cell__value">
+            <Link className="summary-cell__metric-link" to="/products" aria-label="View all products">
+              {figure(stats?.total_products)}
+            </Link>
+          </dd>
         </div>
         <div className="summary-cell">
           <dt className="summary-cell__label">Stock units</dt>
-          <dd className="summary-cell__value">{figure(stats?.total_stock)}</dd>
+          <dd className="summary-cell__value">
+            <Link className="summary-cell__metric-link" to="/products" aria-label="View stock products">
+              {figure(stats?.total_stock)}
+            </Link>
+          </dd>
         </div>
         <div className={`summary-cell${short ? " summary-cell--alarm" : ""}`}>
           <dt className="summary-cell__label">Low stock items</dt>
-          <dd className="summary-cell__value">{figure(stats?.low_stock_count)}</dd>
+          <dd className="summary-cell__value">
+            <Link className="summary-cell__metric-link" to="/products?low_stock=true" aria-label="View low stock items">
+              {figure(stats?.low_stock_count)}
+            </Link>
+          </dd>
           {short && (
             <dd className="summary-cell__action">
-              <Link className="summary-cell__link" to="/products?low_stock=true">
-                Review items <ArrowIcon />
-              </Link>
+              <span className="summary-cell__link">
+                View items <ArrowIcon />
+              </span>
             </dd>
           )}
         </div>
         <div className="summary-cell">
-          <dt className="summary-cell__label">Movements, 7 days</dt>
-          <dd className="summary-cell__value">{figure(stats?.recent_activity)}</dd>
+          <dt className="summary-cell__label">Activity, {activityDays} days</dt>
+          <dd className="summary-cell__value">
+            <Link className="summary-cell__metric-link" to="/activity" aria-label="View recent activity">
+              {figure(stats?.recent_activity)}
+            </Link>
+          </dd>
         </div>
       </dl>
     </section>
@@ -70,21 +86,27 @@ function LowStockLedger({ items }) {
   return (
     <ul className="stock-ledger">
       {items.map(p => (
-        <li className="stock-ledger__row" key={p.id}>
-          <span className="stock-ledger__id">
-            <span className="stock-ledger__name">{p.name}</span>
-            <span className="stock-ledger__sku">{p.sku}</span>
-          </span>
-          <span className="stock-ledger__level">
-            {/* Decorative: the same figures follow as text. */}
-            <span className="meter" aria-hidden="true">
-              <span className="meter__fill" style={{ width: `${fillPercent(p.quantity, p.low_stock)}%` }} />
+        <li key={p.id}>
+          <Link
+            className="stock-ledger__row"
+            to={`/products?q=${encodeURIComponent(p.sku)}&low_stock=true`}
+            aria-label={`View ${p.name}, ${formatQuantity(p.quantity)} in stock, minimum ${formatQuantity(p.low_stock)}`}
+          >
+            <span className="stock-ledger__id">
+              <span className="stock-ledger__name">{p.name}</span>
+              <span className="stock-ledger__sku">{p.sku}</span>
             </span>
-            <span className="stock-ledger__qty">
-              {formatQuantity(p.quantity)}
-              <span className="stock-ledger__min"> / {formatQuantity(p.low_stock)}</span>
+            <span className="stock-ledger__level">
+              {/* Decorative: the same figures follow as text. */}
+              <span className="meter" aria-hidden="true">
+                <span className="meter__fill" style={{ width: `${fillPercent(p.quantity, p.low_stock)}%` }} />
+              </span>
+              <span className="stock-ledger__qty">
+                {formatQuantity(p.quantity)}
+                <span className="stock-ledger__min"> / {formatQuantity(p.low_stock)}</span>
+              </span>
             </span>
-          </span>
+          </Link>
         </li>
       ))}
     </ul>
@@ -99,25 +121,74 @@ function ActivityTimeline({ items }) {
         const direction = delta > 0 ? "up" : delta < 0 ? "down" : "flat";
         const when = parseApiDate(item.created_at);
         return (
-          <li className="timeline__item" key={item.id ?? index}>
-            <span className="timeline__name">{item.name}</span>
-            <span className={`timeline__delta ledger-num--${direction}`}>
-              {delta === 0 || !Number.isFinite(delta) ? PLACEHOLDER : formatDelta(delta)}
-            </span>
-            <span className="timeline__meta">
-              {actionLabel(item.action_type)}
-              {item.sku && ` · ${item.sku}`}
-              {when && (
-                <>
-                  {" · "}
-                  <time dateTime={when.toISOString()}>{formatShortDateTime(when)}</time>
-                </>
-              )}
-            </span>
+          <li key={item.id ?? index}>
+            <Link className="timeline__item" to={`/products?q=${encodeURIComponent(item.sku || item.name)}`} aria-label={`View product ${item.name}`}>
+              <span className="timeline__name">{item.name}</span>
+              <span className={`timeline__delta ledger-num--${direction}`}>
+                {delta === 0 || !Number.isFinite(delta) ? PLACEHOLDER : formatDelta(delta)}
+              </span>
+              <span className="timeline__meta">
+                {actionLabel(item.action_type)}
+                {item.sku && ` · ${item.sku}`}
+                {when && (
+                  <>
+                    {" · "}
+                    <time dateTime={when.toISOString()}>{formatShortDateTime(when)}</time>
+                  </>
+                )}
+              </span>
+            </Link>
           </li>
         );
       })}
     </ol>
+  );
+}
+
+function dateKeyLabel(dateKey, options = { month: "short", day: "numeric" }) {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  return new Date(year, month - 1, day, 12).toLocaleDateString(undefined, options);
+}
+
+function makeActivityDays(dayCount, activityByDay) {
+  const counts = new Map((activityByDay || []).map(day => [day.activity_date, Number(day.total) || 0]));
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const today = new Date(`${todayKey}T00:00:00Z`);
+  return Array.from({ length: dayCount }, (_, index) => {
+    const date = new Date(today);
+    date.setUTCDate(today.getUTCDate() - (dayCount - index - 1));
+    const key = date.toISOString().slice(0, 10);
+    return { date: key, label: dateKeyLabel(key), total: counts.get(key) || 0 };
+  });
+}
+
+function ActivityBars({ days, range, selectedDay, onSelect }) {
+  const max = Math.max(1, ...days.map(day => day.total));
+  return (
+    <div className={`activity-chart activity-chart--${range}`} role="group" aria-label="Choose a day to filter activity">
+      {days.map((day, index) => {
+        const showLabel = range === 7 || index === 0 || index === days.length - 1 || index % 5 === 0;
+        const selected = selectedDay === day.date;
+        return (
+          <button
+            type="button"
+            key={day.date}
+            className="activity-chart__day"
+            aria-label={`${dateKeyLabel(day.date, { weekday: "long", month: "long", day: "numeric" })}: ${day.total} movement${day.total === 1 ? "" : "s"}`}
+            aria-pressed={selected}
+            title={`${day.label}: ${day.total} movement${day.total === 1 ? "" : "s"}`}
+            onClick={() => onSelect(selected ? null : day.date)}
+          >
+            <span className="activity-chart__bar" aria-hidden="true">
+              <span style={{ height: `${day.total ? Math.max(8, (day.total / max) * 100) : 0}%` }} />
+            </span>
+            <span className="activity-chart__label">
+              {showLabel ? (range === 30 ? dateKeyLabel(day.date, { day: "numeric" }) : day.label) : ""}
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -133,17 +204,22 @@ export default function Dashboard() {
   const [stats, setStats] = useState(null);
   const [lowStock, setLowStock] = useState({ items: [], total: 0 });
   const [recentActivity, setRecentActivity] = useState([]);
+  const [activityDays, setActivityDays] = useState(7);
+  const [selectedDay, setSelectedDay] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     let active = true;
     const load = async () => {
+      setLoading(true);
+      setError(null);
       try {
         const [statsRes, lowRes, histRes] = await Promise.all([
-          authFetch(`/stats`),
+          authFetch(`/stats?activity_days=${activityDays}`),
           authFetch(`/products?low_stock=true&limit=${LOW_STOCK_PREVIEW}`),
-          authFetch(`/movements?limit=10`),
+          authFetch(`/movements?limit=500`),
         ]);
         if (!statsRes.ok || !lowRes.ok || !histRes.ok) throw new Error("Request failed");
         const [statsData, lowData, histData] = await Promise.all([
@@ -164,9 +240,17 @@ export default function Dashboard() {
     };
     load();
     return () => { active = false; };
-  }, []);
+  }, [refreshKey, activityDays]);
 
   const asOf = new Date().toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  const activityChartDays = makeActivityDays(activityDays, stats?.activity_by_day);
+  const selectedActivityDay = activityChartDays.find(day => day.date === selectedDay);
+  const activityItems = recentActivity.filter(item => {
+    const date = String(item.created_at || "").slice(0, 10);
+    return date >= activityChartDays[0].date && date <= activityChartDays[activityChartDays.length - 1].date
+      && (!selectedDay || date === selectedDay);
+  });
+  const activityPreview = activityItems.slice(0, 8);
 
   return (
     <section aria-busy={loading}>
@@ -174,16 +258,33 @@ export default function Dashboard() {
         eyebrow="Overview"
         title="Dashboard"
         subtitle={`Stock position as of ${asOf}`}
+        actions={
+          <button
+            type="button"
+            className="btn btn-secondary btn-xs"
+            onClick={() => setRefreshKey(key => key + 1)}
+            disabled={loading}
+          >
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        }
       />
 
       {error && (
         <div className="alert alert-error" role="alert" style={{ marginBottom: 20 }}>
           <span>{error}</span>
-          <button className="btn btn-ghost btn-xs" onClick={() => window.location.reload()}>Reload</button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-xs"
+            onClick={() => setRefreshKey(key => key + 1)}
+            disabled={loading}
+          >
+            Retry
+          </button>
         </div>
       )}
 
-      <SummaryBand stats={stats} />
+      <SummaryBand stats={stats} activityDays={activityDays} />
 
       {/* Top-aligned so the shorter panel does not stretch to the timeline's height. */}
       <div className="grid-2" style={{ alignItems: "start" }}>
@@ -209,10 +310,56 @@ export default function Dashboard() {
             <Link className="panel__link" to="/activity">Full log</Link>
           </div>
           <div className="panel__body">
-            {recentActivity.length === 0 ? (
-              <EmptyPanel>{loading ? "Loading movements..." : "No recent activity"}</EmptyPanel>
+            <div className="activity-controls">
+              <div className="activity-range" role="group" aria-label="Activity date range">
+                {[7, 30].map(range => (
+                  <button
+                    type="button"
+                    className={`activity-range__button${activityDays === range ? " is-active" : ""}`}
+                    aria-pressed={activityDays === range}
+                    key={range}
+                    onClick={() => {
+                      setActivityDays(range);
+                      setSelectedDay(null);
+                    }}
+                  >
+                    {range} days
+                  </button>
+                ))}
+              </div>
+              <span className="panel__count" role="status">
+                {selectedActivityDay
+                  ? `${selectedActivityDay.total} movement${selectedActivityDay.total === 1 ? "" : "s"} · ${selectedActivityDay.label}`
+                  : `${figure(stats?.recent_activity)} movements in ${activityDays} days`}
+              </span>
+            </div>
+            <ActivityBars
+              days={activityChartDays}
+              range={activityDays}
+              selectedDay={selectedDay}
+              onSelect={setSelectedDay}
+            />
+            {selectedDay && (
+              <button type="button" className="activity-clear" onClick={() => setSelectedDay(null)}>
+                Clear day filter
+              </button>
+            )}
+            {activityPreview.length === 0 ? (
+              <EmptyPanel>
+                {loading
+                  ? "Loading movements..."
+                  : selectedDay
+                    ? "No movement details for this day"
+                    : "No recent activity"}
+              </EmptyPanel>
             ) : (
-              <ActivityTimeline items={recentActivity} />
+              <ActivityTimeline items={activityPreview} />
+            )}
+            {activityItems.length > activityPreview.length && (
+              <div className="activity-more">
+                Showing {activityPreview.length} of {activityItems.length} movements
+                {selectedDay && ` on ${selectedActivityDay?.label}`}. <Link to="/activity">Open full log</Link>
+              </div>
             )}
           </div>
         </section>

@@ -142,9 +142,9 @@ export default function Products() {
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [facets, setFacets] = useState({ categories: [], tags: [] });
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(() => searchParams.get("q") || "");
   // The list refetches as the query settles, so there is no Search button.
-  const [appliedQ, setAppliedQ] = useState("");
+  const [appliedQ, setAppliedQ] = useState(() => searchParams.get("q") || "");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [tagFilter, setTagFilter] = useState("");
   const [showLowStock, setShowLowStock] = useState(() => searchParams.get("low_stock") === "true");
