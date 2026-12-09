@@ -4,11 +4,12 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from database import IntegrityError, get_db
 from schemas import BatchAllocationRequest, InventoryBatchCreate, InventoryBatchUpdate
 from security import log_audit, require_permission
+from stock import apply_warehouse_delta
 
 
 router = APIRouter()
@@ -259,6 +260,7 @@ def allocate_outbound_shipment(cur, outbound_id: int, requested_method="AUTO") -
                 detail="Batch stock changed during allocation; retry the outbound order.",
             )
 
+    apply_warehouse_delta(cur, product_id, int(shipment["warehouse_id"]), -requested)
     cur.execute(
         "UPDATE products SET quantity=quantity-?, updated_at=UTC_TIMESTAMP() "
         "WHERE id=? AND quantity>=?",
@@ -304,10 +306,11 @@ def _batch_select_sql(where_clause: str):
                b.received_date, b.status
         FROM inventory_batches b
         JOIN products p ON p.id=b.product_id
-        LEFT JOIN (
-            SELECT product_id, SUM(remaining_quantity) AS batch_remaining_total
-            FROM inventory_batches GROUP BY product_id
-        ) t ON t.product_id=b.product_id
+        LEFT JOIN LATERAL (
+            SELECT SUM(remaining_quantity) AS batch_remaining_total
+            FROM inventory_batches
+            WHERE product_id=b.product_id
+        ) t ON TRUE
         LEFT JOIN warehouses w ON w.id=b.warehouse_id
         LEFT JOIN suppliers s ON s.id=b.supplier_id
         {where_clause}
@@ -748,6 +751,8 @@ def create_batch(
                 "WHERE id=?",
                 (increment, request.product_id),
             )
+        if increment:
+            apply_warehouse_delta(cur, request.product_id, request.warehouse_id, increment)
         new_product_quantity = cur.execute(
             "SELECT quantity FROM products WHERE id=?",
             (request.product_id,),
@@ -795,6 +800,7 @@ def create_batch(
 def update_batch(
     batch_id: int,
     request: InventoryBatchUpdate,
+    http_request: Request,
     user: dict = Depends(require_permission("stock", "write")),
 ):
     fields = request.model_dump(exclude_unset=True)
@@ -835,6 +841,16 @@ def update_batch(
             "SELECT * FROM inventory_batches WHERE id=? FOR UPDATE",
             (batch_id,),
         ).fetchone()
+        expected_etag = (
+            f'"{batch["id"]}-{batch["remaining_quantity"]}-'
+            f'{batch["warehouse_id"]}-{batch["status"]}"'
+        )
+        supplied_etag = http_request.headers.get("if-match")
+        if supplied_etag not in {expected_etag, "*"}:
+            raise HTTPException(
+                status_code=428 if not supplied_etag else 412,
+                detail="Send If-Match from the batch record before updating it.",
+            )
         allocation_totals = cur.execute(
             "SELECT COALESCE(SUM(quantity), 0) AS allocated_quantity "
             "FROM outbound_batch_allocations WHERE batch_id=?",
@@ -980,7 +996,23 @@ def update_batch(
                 detail="Batch number already exists for this product.",
             ) from exc
 
-        delta = new_remaining - _decimal(batch["remaining_quantity"])
+        previous_remaining = _decimal(batch["remaining_quantity"])
+        previous_warehouse = batch["warehouse_id"]
+        if previous_warehouse is not None and previous_remaining:
+            apply_warehouse_delta(
+                cur,
+                identity["product_id"],
+                int(previous_warehouse),
+                -previous_remaining,
+            )
+        if update_fields["warehouse_id"] is not None and new_remaining:
+            apply_warehouse_delta(
+                cur,
+                identity["product_id"],
+                int(update_fields["warehouse_id"]),
+                new_remaining,
+            )
+        delta = new_remaining - previous_remaining
         if delta:
             cur.execute(
                 "UPDATE products SET quantity=quantity+?, updated_at=UTC_TIMESTAMP() "

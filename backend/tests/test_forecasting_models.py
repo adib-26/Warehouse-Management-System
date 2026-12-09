@@ -62,8 +62,8 @@ def _install_fake_statsmodels(monkeypatch, predictions, *, warn=False, fit_error
 
 def test_rolling_average_uses_the_fixed_calendar_window():
     assert rolling_average_forecast([10, 0], forecast_days=2, window_days=7) == (
-        1.43,
-        1.43,
+        5.0,
+        5.0,
     )
 
 

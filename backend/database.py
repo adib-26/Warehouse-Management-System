@@ -1,10 +1,12 @@
 import os
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime
 from decimal import Decimal
 from urllib.parse import unquote, urlparse
 
 import pymysql
+from dbutils.pooled_db import PooledDB
 from pymysql.err import IntegrityError as IntegrityError
 
 
@@ -22,7 +24,7 @@ from config import (
 )
 
 BASE_SCHEMA_VERSION = 2
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 DATA_TABLES = (
     "forecast_evaluation_metrics",
@@ -32,10 +34,17 @@ DATA_TABLES = (
     "forecast_m5_mappings",
     "product_reorder_settings",
     "forecast_runs",
+    "idempotency_keys",
+    "cycle_counts",
+    "sales_order_lines",
+    "sales_orders",
+    "purchase_order_lines",
+    "purchase_orders",
     "audit_logs",
     "attachments",
     "outbound_batch_allocations",
     "inventory_batches",
+    "stock_balances",
     "movements",
     "inbound_shipments",
     "outbound_shipments",
@@ -125,6 +134,7 @@ class Cursor:
 class Connection:
     def __init__(self, raw):
         self._raw = raw
+        self._released = False
 
     def cursor(self):
         return Cursor(self._raw.cursor(pymysql.cursors.DictCursor))
@@ -143,6 +153,17 @@ class Connection:
         self._raw.rollback()
 
     def close(self):
+        # The request middleware returns the shared connection to the pool.
+        # Handlers still call close() so a connection opened outside a request
+        # is not leaked.
+        if _request_connection.get() is self:
+            return
+        self.release()
+
+    def release(self):
+        if self._released:
+            return
+        self._released = True
         self._raw.close()
 
 
@@ -174,12 +195,83 @@ def _connection_kwargs():
     }
 
 
-def get_db():
+_pool = None
+_request_connection: ContextVar[Connection | None] = ContextVar(
+    "novaledger_request_connection", default=None
+)
+
+
+def _pool_size() -> int:
     try:
-        raw = pymysql.connect(**_connection_kwargs())
+        size = int(os.getenv("DB_POOL_SIZE", "8"))
+    except ValueError as exc:
+        raise RuntimeError("DB_POOL_SIZE must be a positive integer") from exc
+    if size <= 0:
+        raise RuntimeError("DB_POOL_SIZE must be a positive integer")
+    return size
+
+
+def get_pool():
+    """One process-wide pool. Each request checks out a single connection."""
+    global _pool
+    if _pool is None:
+        _pool = PooledDB(
+            creator=pymysql,
+            maxconnections=_pool_size(),
+            mincached=0,
+            maxcached=4,
+            blocking=True,
+            ping=1,
+            **_connection_kwargs(),
+        )
+    return _pool
+
+
+def close_pool() -> None:
+    """Drop pooled sockets. Tests call this before reloading the module."""
+    global _pool
+    pool = _pool
+    _pool = None
+    if pool is not None:
+        pool.close()
+
+
+def _open_connection() -> Connection:
+    try:
+        raw = get_pool().connection()
     except pymysql.MySQLError as exc:
         raise DatabaseError(str(exc)) from exc
     return Connection(raw)
+
+
+def get_db(*, dedicated: bool = False) -> Connection:
+    """Return the request connection, or a pooled connection when there is none.
+
+    ``dedicated=True`` always checks out a separate connection. Streaming
+    responses use it so they do not share the connection the middleware returns
+    to the pool when the handler returns.
+    """
+    if not dedicated:
+        current = _request_connection.get()
+        if current is not None:
+            return current
+    return _open_connection()
+
+
+@contextmanager
+def request_connection():
+    """Check out one connection and share it with every get_db() in this request."""
+    conn = _open_connection()
+    token = _request_connection.set(conn)
+    try:
+        yield conn
+    finally:
+        _request_connection.reset(token)
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        conn.release()
 
 
 # Deadlocks (1213) roll back the whole transaction. Lock-wait timeouts (1205)
@@ -218,12 +310,23 @@ def savepoint(cur, name: str):
     cur.execute(f"RELEASE SAVEPOINT {name}")
 
 
-FORECAST_RUN_LOCK_PREFIX = "novaledger_forecast_run_"
+def qualified_lock_name(suffix: str) -> str:
+    """Prefix a MySQL named lock with the schema so servers can host more than one."""
+    database_name = _connection_kwargs()["database"]
+    return f"nl:{database_name}:{suffix}"[:64]
+
+
+def forecast_lock_prefix() -> str:
+    return f"nl:{_connection_kwargs()['database']}:fr:"[:48]
 
 
 def forecast_run_lock_name(run_id: int) -> str:
     """Named lock held by the connection that is computing a forecast run."""
-    return f"{FORECAST_RUN_LOCK_PREFIX}{int(run_id)}"
+    return f"{forecast_lock_prefix()}{int(run_id)}"
+
+
+def m5_import_lock_name() -> str:
+    return qualified_lock_name("m5_forecast_import")
 
 
 def recover_interrupted_forecast_runs(cur) -> int:
@@ -237,7 +340,7 @@ def recover_interrupted_forecast_runs(cur) -> int:
     rows = cur.execute(
         "SELECT id, IS_USED_LOCK(CONCAT(?, id)) AS owner "
         "FROM forecast_runs WHERE status='running'",
-        (FORECAST_RUN_LOCK_PREFIX,),
+        (forecast_lock_prefix(),)
     ).fetchall()
     orphaned = [int(row["id"]) for row in rows if row["owner"] is None]
     if not orphaned:
@@ -1015,6 +1118,219 @@ def _migration_11_batch_traceability_indexes(cur):
     )
 
 
+def _migration_12_audit_hardening(cur):
+    """Sessions, reversible ledger rows, warehouse balances, and import idempotency."""
+    if not _column_exists(cur, "users", "token_version"):
+        cur.execute(
+            "ALTER TABLE users ADD COLUMN token_version INT NOT NULL DEFAULT 0"
+        )
+    if not _column_exists(cur, "users", "totp_secret"):
+        cur.execute("ALTER TABLE users ADD COLUMN totp_secret VARCHAR(64) NULL")
+    if not _column_exists(cur, "users", "totp_enabled"):
+        cur.execute(
+            "ALTER TABLE users ADD COLUMN totp_enabled TINYINT NOT NULL DEFAULT 0"
+        )
+
+    if not _column_exists(cur, "products", "active_sku"):
+        if _index_exists(cur, "products", "uq_products_sku"):
+            cur.execute("ALTER TABLE products DROP INDEX uq_products_sku")
+        cur.execute(
+            "ALTER TABLE products ADD COLUMN active_sku VARCHAR(128) "
+            "GENERATED ALWAYS AS (IF(deleted=0, sku, NULL)) STORED"
+        )
+    _ensure_index(
+        cur,
+        "products",
+        "uq_products_active_sku",
+        "CREATE UNIQUE INDEX uq_products_active_sku ON products (active_sku)",
+    )
+    _ensure_index(
+        cur,
+        "products",
+        "ft_products_search",
+        "CREATE FULLTEXT INDEX ft_products_search ON products (name, sku, description)",
+    )
+
+    if not _column_exists(cur, "movements", "reverses_movement_id"):
+        cur.execute(
+            "ALTER TABLE movements ADD COLUMN reverses_movement_id INT NULL"
+        )
+    if not _column_exists(cur, "movements", "created_by"):
+        cur.execute("ALTER TABLE movements ADD COLUMN created_by INT NULL")
+    _ensure_index(
+        cur,
+        "movements",
+        "uq_movements_reverses",
+        "CREATE UNIQUE INDEX uq_movements_reverses ON movements (reverses_movement_id)",
+    )
+
+    if not _column_exists(cur, "audit_logs", "client_ip"):
+        cur.execute(
+            "ALTER TABLE audit_logs ADD COLUMN client_ip VARCHAR(64) NOT NULL DEFAULT ''"
+        )
+    _ensure_index(
+        cur,
+        "audit_logs",
+        "idx_audit_login_failures",
+        "CREATE INDEX idx_audit_login_failures ON audit_logs (username, action, created_at)",
+    )
+    _ensure_index(
+        cur,
+        "audit_logs",
+        "idx_audit_logs_module_id",
+        "CREATE INDEX idx_audit_logs_module_id ON audit_logs (module, id)",
+    )
+    _ensure_index(
+        cur,
+        "audit_logs",
+        "idx_audit_logs_username_id",
+        "CREATE INDEX idx_audit_logs_username_id ON audit_logs (username, id)",
+    )
+    _ensure_index(
+        cur,
+        "audit_logs",
+        "idx_audit_logs_action_id",
+        "CREATE INDEX idx_audit_logs_action_id ON audit_logs (action, id)",
+    )
+
+    if not _column_exists(cur, "inbound_shipments", "warehouse_id"):
+        cur.execute("ALTER TABLE inbound_shipments ADD COLUMN warehouse_id INT NULL")
+    _ensure_foreign_key(
+        cur,
+        "inbound_shipments",
+        "fk_inbound_warehouse",
+        "ALTER TABLE inbound_shipments ADD CONSTRAINT fk_inbound_warehouse "
+        "FOREIGN KEY (warehouse_id) REFERENCES warehouses(id) "
+        "ON DELETE RESTRICT ON UPDATE CASCADE",
+    )
+
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS stock_balances (
+            product_id INT NOT NULL,
+            warehouse_id INT NOT NULL,
+            quantity DECIMAL(12,2) NOT NULL DEFAULT 0,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (product_id, warehouse_id),
+            CONSTRAINT ck_stock_balance_nonnegative CHECK (quantity >= 0),
+            CONSTRAINT fk_stock_balance_product FOREIGN KEY (product_id)
+                REFERENCES products(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+            CONSTRAINT fk_stock_balance_warehouse FOREIGN KEY (warehouse_id)
+                REFERENCES warehouses(id) ON DELETE RESTRICT ON UPDATE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        """
+    )
+    cur.execute(
+        """
+        INSERT INTO stock_balances (product_id, warehouse_id, quantity)
+        SELECT product_id, warehouse_id, SUM(remaining_quantity)
+        FROM inventory_batches
+        WHERE warehouse_id IS NOT NULL
+        GROUP BY product_id, warehouse_id
+        ON DUPLICATE KEY UPDATE quantity=stock_balances.quantity
+        """
+    )
+
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS idempotency_keys (
+            id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            idempotency_key VARCHAR(200) NOT NULL,
+            user_id INT NOT NULL,
+            request_hash CHAR(64) NOT NULL,
+            method VARCHAR(16) NOT NULL,
+            path VARCHAR(255) NOT NULL,
+            status_code INT NOT NULL DEFAULT 0,
+            response_body MEDIUMTEXT NOT NULL,
+            state VARCHAR(16) NOT NULL DEFAULT 'started',
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_idempotency_user_key (user_id, idempotency_key),
+            CONSTRAINT fk_idempotency_user FOREIGN KEY (user_id)
+                REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        """
+    )
+
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS purchase_orders (
+            id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            supplier_id INT NOT NULL,
+            warehouse_id INT NOT NULL,
+            reference VARCHAR(128) NOT NULL DEFAULT '',
+            status VARCHAR(32) NOT NULL DEFAULT 'open',
+            notes TEXT,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                ON UPDATE CURRENT_TIMESTAMP,
+            CONSTRAINT fk_po_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers(id),
+            CONSTRAINT fk_po_warehouse FOREIGN KEY (warehouse_id) REFERENCES warehouses(id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        """
+    )
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS purchase_order_lines (
+            id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            purchase_order_id INT NOT NULL,
+            product_id INT NOT NULL,
+            quantity DECIMAL(12,2) NOT NULL,
+            received_quantity DECIMAL(12,2) NOT NULL DEFAULT 0,
+            CONSTRAINT fk_po_line_order FOREIGN KEY (purchase_order_id)
+                REFERENCES purchase_orders(id),
+            CONSTRAINT fk_po_line_product FOREIGN KEY (product_id) REFERENCES products(id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        """
+    )
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sales_orders (
+            id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            customer_id INT NOT NULL,
+            warehouse_id INT NOT NULL,
+            reference VARCHAR(128) NOT NULL DEFAULT '',
+            status VARCHAR(32) NOT NULL DEFAULT 'open',
+            notes TEXT,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                ON UPDATE CURRENT_TIMESTAMP,
+            CONSTRAINT fk_so_customer FOREIGN KEY (customer_id) REFERENCES customers(id),
+            CONSTRAINT fk_so_warehouse FOREIGN KEY (warehouse_id) REFERENCES warehouses(id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        """
+    )
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sales_order_lines (
+            id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            sales_order_id INT NOT NULL,
+            product_id INT NOT NULL,
+            quantity DECIMAL(12,2) NOT NULL,
+            shipped_quantity DECIMAL(12,2) NOT NULL DEFAULT 0,
+            CONSTRAINT fk_so_line_order FOREIGN KEY (sales_order_id)
+                REFERENCES sales_orders(id),
+            CONSTRAINT fk_so_line_product FOREIGN KEY (product_id) REFERENCES products(id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        """
+    )
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS cycle_counts (
+            id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            warehouse_id INT NOT NULL,
+            product_id INT NOT NULL,
+            expected_quantity DECIMAL(12,2) NOT NULL,
+            counted_quantity DECIMAL(12,2) NOT NULL,
+            notes TEXT,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CONSTRAINT fk_cycle_warehouse FOREIGN KEY (warehouse_id) REFERENCES warehouses(id),
+            CONSTRAINT fk_cycle_product FOREIGN KEY (product_id) REFERENCES products(id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        """
+    )
+
+
 SCHEMA_MIGRATIONS = {
     3: _migration_3_forecasting_schema,
     4: _migration_4_forecasting_hardening,
@@ -1025,6 +1341,7 @@ SCHEMA_MIGRATIONS = {
     9: _migration_9_batch_inventory,
     10: _migration_10_batch_tracking_cutover,
     11: _migration_11_batch_traceability_indexes,
+    12: _migration_12_audit_hardening,
 }
 
 
@@ -1251,10 +1568,53 @@ def _truncate_for_tests(cur):
     cur.execute("SET FOREIGN_KEY_CHECKS = 1")
 
 
+def apply_retention(cur) -> None:
+    """Keep the newest forecast runs and a year of audit history."""
+    cur.execute(
+        """
+        DELETE FROM forecast_results
+        WHERE run_id < (
+            SELECT boundary FROM (
+                SELECT COALESCE(MIN(id), 0) AS boundary FROM (
+                    SELECT id FROM forecast_runs ORDER BY id DESC LIMIT 20
+                ) recent
+            ) kept
+        )
+        """
+    )
+    cur.execute(
+        """
+        DELETE FROM forecast_evaluation_metrics
+        WHERE run_id < (
+            SELECT boundary FROM (
+                SELECT COALESCE(MIN(id), 0) AS boundary FROM (
+                    SELECT id FROM forecast_runs ORDER BY id DESC LIMIT 20
+                ) recent
+            ) kept
+        )
+        """
+    )
+    cur.execute(
+        """
+        DELETE FROM forecast_runs
+        WHERE id < (
+            SELECT boundary FROM (
+                SELECT COALESCE(MIN(id), 0) AS boundary FROM (
+                    SELECT id FROM forecast_runs ORDER BY id DESC LIMIT 20
+                ) recent
+            ) kept
+        )
+        """
+    )
+    cur.execute(
+        "DELETE FROM audit_logs WHERE created_at < (UTC_TIMESTAMP() - INTERVAL 365 DAY)"
+    )
+
+
 def init_db():
     conn = get_db()
     cur = conn.cursor()
-    migration_lock = "novaledger_schema_migrations"
+    migration_lock = qualified_lock_name("schema_migrations")
     lock_acquired = False
     try:
         lock_row = cur.execute(
@@ -1286,6 +1646,7 @@ def init_db():
         if APP_ENV == "test":
             _truncate_for_tests(cur)
         seed_auth(cur)
+        apply_retention(cur)
         recover_interrupted_forecast_runs(cur)
         conn.commit()
     except Exception:
@@ -1330,10 +1691,10 @@ def seed_auth(cur):
             (INITIAL_ADMIN_USERNAME, password_hash, "Administrator", "admin"),
         )
 
-    if cur.execute("SELECT COUNT(*) AS n FROM permissions").fetchone()["n"] == 0:
-        for role, modules in DEFAULT_MATRIX.items():
-            for module, (can_read, can_write, can_delete) in modules.items():
-                cur.execute(
-                    "INSERT INTO permissions (role, module, can_read, can_write, can_delete) VALUES (?, ?, ?, ?, ?)",
-                    (role, module, can_read, can_write, can_delete),
-                )
+    for role, modules in DEFAULT_MATRIX.items():
+        for module, (can_read, can_write, can_delete) in modules.items():
+            cur.execute(
+                "INSERT IGNORE INTO permissions (role, module, can_read, can_write, can_delete) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (role, module, can_read, can_write, can_delete),
+            )

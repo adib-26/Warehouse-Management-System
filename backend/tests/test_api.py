@@ -7,6 +7,7 @@ import io
 import json
 import os
 import sys
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,6 +20,18 @@ APP_MODULES = (
     "forecasting_models",
     "file_utils",
     "security",
+    "stock",
+    "idempotency",
+    "etag",
+    "request_context",
+    "totp",
+    "metrics",
+    "forecast_jobs",
+    "attachment_lists",
+    "schemas",
+    "dates",
+    "quantity",
+    "import_lookups",
     "routes.attachments",
     "routes.admin",
     "routes.auth",
@@ -30,8 +43,43 @@ APP_MODULES = (
     "routes.forecasting",
     "routes.suppliers",
     "routes.warehouses",
+    "routes.batches",
+    "routes.orders",
     "routes",
 )
+
+
+def _mysql_reachable() -> bool:
+    import pymysql
+    from urllib.parse import urlparse
+
+    url = os.environ.get(
+        "DATABASE_URL",
+        "mysql://novaledger:novaledger@127.0.0.1:3306/novaledger_test",
+    )
+    parsed = urlparse(url)
+    try:
+        connection = pymysql.connect(
+            host=parsed.hostname or "127.0.0.1",
+            port=parsed.port or 3306,
+            user=parsed.username or "novaledger",
+            password=parsed.password or "novaledger",
+            database=(parsed.path or "/novaledger_test").lstrip("/"),
+            connect_timeout=2,
+        )
+    except Exception:
+        return False
+    connection.close()
+    return True
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _require_mysql():
+    if _mysql_reachable():
+        return
+    if os.getenv("REQUIRE_DB") == "1":
+        pytest.fail("REQUIRE_DB=1 but MySQL is not reachable")
+    pytest.skip("MySQL is not reachable; set REQUIRE_DB=1 in CI to fail instead of skip")
 
 
 @pytest.fixture()
@@ -63,6 +111,18 @@ def client(tmp_path, monkeypatch):
         with TestClient(app) as test_client:
             yield test_client
     finally:
+        database_module = sys.modules.get("database")
+        if database_module is not None and hasattr(database_module, "close_pool"):
+            database_module.close_pool()
+        backend_root = Path(__file__).resolve().parents[1]
+        for module_name in list(sys.modules):
+            module = sys.modules.get(module_name)
+            module_file = getattr(module, "__file__", "") or ""
+            if not module_file.startswith(str(backend_root)):
+                continue
+            if ".venv" in module_file or f"{os.sep}tests{os.sep}" in module_file:
+                continue
+            sys.modules.pop(module_name, None)
         for module_name in APP_MODULES:
             sys.modules.pop(module_name, None)
         sys.modules.update(original_modules)
@@ -196,15 +256,22 @@ def test_catalog_filters_facets_pagination_and_csv_export(client):
 
 def test_inbound_and_outbound_keep_stock_and_movements_consistent(client):
     headers = auth_headers(client)
-    product = create_product(client, headers, quantity=5, sku="FLOW-001")
     warehouse = create_warehouse(client, headers, warehouse_code="FLOW-001")
+    product = create_product(
+        client, headers, quantity=5, sku="FLOW-001", warehouse_id=warehouse["id"]
+    )
 
     supplier = client.post("/v1/suppliers", headers=headers, json={"name": "North Supply"})
     assert supplier.status_code == 201, supplier.text
     inbound = client.post(
         "/v1/inbound-shipments",
         headers=headers,
-        json={"product_id": product["id"], "supplier_id": supplier.json()["id"], "quantity": 3},
+        json={
+            "product_id": product["id"],
+            "supplier_id": supplier.json()["id"],
+            "warehouse_id": warehouse["id"],
+            "quantity": 3,
+        },
     )
     assert inbound.status_code == 201, inbound.text
     assert inbound.json()["quantity_after"] == 8
@@ -303,11 +370,17 @@ def test_outbound_requires_an_operational_warehouse_for_forecastable_demand(clie
 
 def test_outbound_bulk_import_requires_warehouse_and_records_wms_demand(client):
     headers = auth_headers(client)
-    product = create_product(client, headers, sku="BULK-WAREHOUSE-001", quantity=5)
     warehouse = create_warehouse(
         client,
         headers,
         warehouse_code="BULK-WAREHOUSE-001",
+    )
+    product = create_product(
+        client,
+        headers,
+        sku="BULK-WAREHOUSE-001",
+        quantity=5,
+        warehouse_id=warehouse["id"],
     )
     customer = client.post(
         "/v1/customers", headers=headers, json={"name": "Bulk warehouse buyer"}
@@ -757,8 +830,9 @@ def test_m5_forecasts_wait_for_the_import_lock(client):
     database = importlib.import_module("database")
     conn = database.get_db()
     try:
+        lock_name = database.m5_import_lock_name()
         acquired = conn.execute(
-            "SELECT GET_LOCK(?, 0) AS acquired", ("novaledger_m5_forecast_import",)
+            "SELECT GET_LOCK(?, 0) AS acquired", (lock_name,)
         ).fetchone()
         assert int(acquired["acquired"] or 0) == 1
         response = client.post(
@@ -767,5 +841,5 @@ def test_m5_forecasts_wait_for_the_import_lock(client):
         assert response.status_code == 409
         assert "import is in progress" in response.json()["detail"]
     finally:
-        conn.execute("SELECT RELEASE_LOCK(?)", ("novaledger_m5_forecast_import",))
+        conn.execute("SELECT RELEASE_LOCK(?)", (database.m5_import_lock_name(),))
         conn.close()

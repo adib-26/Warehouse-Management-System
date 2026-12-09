@@ -60,7 +60,9 @@ def download_attachment(attachment_id: int, user: dict = Depends(get_current_use
     return FileResponse(
         path=file_path,
         filename=attachment["filename"],
-        media_type=attachment["mime_type"],
+        media_type="application/octet-stream",
+        content_disposition_type="attachment",
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"},
     )
 
 

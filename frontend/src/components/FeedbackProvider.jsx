@@ -49,12 +49,9 @@ function ToastItem({ toast, onDismiss }) {
   }, [start, stop]);
 
   // Errors and warnings interrupt (assertive); routine feedback is polite.
-  const role = type === "error" || type === "warning" ? "alert" : "status";
-
   return (
     <div
       className={`toast toast--${type}${toast.leaving ? " toast--leaving" : ""}`}
-      role={role}
       onMouseEnter={stop}
       onMouseLeave={start}
       onFocus={stop}
@@ -130,6 +127,16 @@ export function FeedbackProvider({ children }) {
       <ConfirmContext.Provider value={confirm}>
         {children}
 
+        <div aria-live="polite" aria-atomic="true" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>
+          {toasts.filter((toast) => toast.type !== "error" && toast.type !== "warning").map((toast) => (
+            <span key={`polite-${toast.id}`} className="sr-only">{toast.message}</span>
+          ))}
+        </div>
+        <div aria-live="assertive" aria-atomic="true" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>
+          {toasts.filter((toast) => toast.type === "error" || toast.type === "warning").map((toast) => (
+            <span key={`assertive-${toast.id}`}>{toast.message}</span>
+          ))}
+        </div>
         <div className="toast-region" role="region" aria-label="Notifications">
           {toasts.map((toast) => (
             <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} />

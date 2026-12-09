@@ -1,5 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from database import get_db
+from etag import enforce_if_match, row_etag
 from schemas import SupplierCreate, SupplierUpdate
 from security import require_permission, log_audit
 from typing import Optional
@@ -21,8 +22,8 @@ def list_suppliers(
     params = []
 
     if q:
-        where += " AND (LOWER(name) LIKE ? OR LOWER(contact_person) LIKE ? OR LOWER(email) LIKE ?)"
-        like = f"%{q.lower()}%"
+        where += " AND (name LIKE ? OR contact_person LIKE ? OR email LIKE ?)"
+        like = f"%{q}%"
         params.extend([like, like, like])
 
     total = cur.execute(f"SELECT COUNT(*) FROM suppliers {where}", params).fetchone()[0]
@@ -32,8 +33,13 @@ def list_suppliers(
     ).fetchall()
     conn.close()
 
+    data = []
+    for row in rows:
+        item = dict(row)
+        item["etag"] = row_etag(item)
+        data.append(item)
     return {
-        "data": [dict(r) for r in rows],
+        "data": data,
         "meta": {"total": total, "limit": limit, "offset": offset},
     }
 
@@ -82,7 +88,12 @@ def create_supplier(
 
 
 @router.patch("/{supplier_id}")
-def update_supplier(supplier_id: int, s: SupplierUpdate, user: dict = Depends(require_permission("suppliers", "write"))):
+def update_supplier(
+    supplier_id: int,
+    s: SupplierUpdate,
+    request: Request,
+    user: dict = Depends(require_permission("suppliers", "write")),
+):
     conn = get_db()
     try:
         cur = conn.cursor()
@@ -91,6 +102,7 @@ def update_supplier(supplier_id: int, s: SupplierUpdate, user: dict = Depends(re
         ).fetchone()
         if not existing:
             raise HTTPException(status_code=404, detail="Supplier not found")
+        enforce_if_match(request.headers.get("if-match"), existing)
 
         fields = {k: v for k, v in s.model_dump(exclude_unset=True).items() if v is not None}
 

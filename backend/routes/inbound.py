@@ -1,15 +1,19 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile, File
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, UploadFile, File
+from attachment_lists import group_attachments
 from database import get_db, is_transaction_failure, savepoint
 from config import UPLOAD_DIR
 from dates import business_today, latest_local_today
 from file_utils import (
     IMPORT_INTERRUPTED_DETAIL,
+    detected_media_type,
     import_row_error,
     iter_spreadsheet_rows,
     read_upload,
     safe_filename,
     write_upload_file,
 )
+from idempotency import claim_idempotency, complete_idempotency, replay_response, request_hash
+from stock import apply_warehouse_delta
 from import_lookups import find_import_party, lock_import_product
 from schemas import InboundCreate
 from security import require_permission, log_audit
@@ -51,11 +55,23 @@ def create_inbound(
     ib: InboundCreate,
     response: Response,
     user: dict = Depends(require_permission("inbound", "write")),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
 ):
     conn = get_db()
     try:
         conn.execute("BEGIN IMMEDIATE")
         cur = conn.cursor()
+        replay = claim_idempotency(
+            cur,
+            user,
+            idempotency_key,
+            request_hash(ib.model_dump(mode="json")),
+            "POST",
+            "/v1/inbound-shipments",
+        )
+        if replay is not None:
+            conn.rollback()
+            return replay_response(replay)
 
         product = cur.execute(
             "SELECT id, name, quantity, batch_tracking_enabled_at FROM products "
@@ -76,6 +92,16 @@ def create_inbound(
         ).fetchone()
         if not supplier:
             raise HTTPException(status_code=404, detail="Supplier not found")
+        if ib.warehouse_id is not None:
+            warehouse = cur.execute(
+                "SELECT id, warehouse_code FROM warehouses "
+                "WHERE id=? AND active=1 AND is_forecast_test=0",
+                (ib.warehouse_id,),
+            ).fetchone()
+            if warehouse is None:
+                raise HTTPException(status_code=404, detail="Warehouse not found or inactive")
+        else:
+            warehouse = None
 
         if ib.received_date and ib.received_date > latest_local_today():
             raise HTTPException(
@@ -85,12 +111,14 @@ def create_inbound(
         received_date = (ib.received_date or business_today()).isoformat()
         cur.execute(
             """
-            INSERT INTO inbound_shipments (product_id, supplier_id, quantity, invoice_ref, received_date, notes)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO inbound_shipments
+                (product_id, supplier_id, warehouse_id, quantity, invoice_ref, received_date, notes)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 ib.product_id,
                 ib.supplier_id,
+                ib.warehouse_id,
                 ib.quantity,
                 ib.invoice_ref,
                 received_date,
@@ -99,6 +127,8 @@ def create_inbound(
         )
         shipment_id = cur.lastrowid
 
+        if ib.warehouse_id is not None:
+            apply_warehouse_delta(cur, ib.product_id, ib.warehouse_id, ib.quantity)
         cur.execute(
             "UPDATE products SET quantity=quantity + ?, updated_at=datetime('now') "
             "WHERE id=? AND is_forecast_test=0",
@@ -110,12 +140,14 @@ def create_inbound(
         ).fetchone()["quantity"]
 
         cur.execute(
-            "INSERT INTO movements (product_id, action_type, delta, reason, source) "
-            "VALUES (?, 'STOCK_IN', ?, ?, 'inbound')",
+            "INSERT INTO movements (product_id, action_type, delta, reason, source, warehouse_id, created_by) "
+            "VALUES (?, 'STOCK_IN', ?, ?, 'inbound', ?, ?)",
             (
                 ib.product_id,
                 ib.quantity,
                 f"Inbound from {supplier['name']}: {ib.invoice_ref or 'no ref'}",
+                ib.warehouse_id,
+                user["id"],
             ),
         )
         log_audit(
@@ -128,20 +160,20 @@ def create_inbound(
             f"Received {ib.quantity}x '{product['name']}' from {supplier['name']} "
             f"({ib.invoice_ref or 'no ref'})",
         )
-        conn.commit()
         row = cur.execute(
             "SELECT * FROM inbound_shipments WHERE id=?", (shipment_id,)
         ).fetchone()
+        resource = dict(row)
+        resource["product_name"] = product["name"]
+        resource["supplier_name"] = supplier["name"]
+        resource["quantity_after"] = quantity_for_json(new_qty)
+        complete_idempotency(cur, user, idempotency_key, 201, resource)
+        conn.commit()
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
-
-    resource = dict(row)
-    resource["product_name"] = product["name"]
-    resource["supplier_name"] = supplier["name"]
-    resource["quantity_after"] = quantity_for_json(new_qty)
 
     response.headers["Location"] = f"/v1/inbound-shipments/{shipment_id}"
     return resource
@@ -188,15 +220,8 @@ def list_inbound(
         params + [limit, offset],
     ).fetchall()
 
-    result = []
-    for r in rows:
-        row_dict = dict(r)
-        attachments = cur.execute(
-            "SELECT id, filename, file_size, mime_type FROM attachments WHERE entity_type='inbound' AND entity_id=?",
-            (row_dict["id"],),
-        ).fetchall()
-        row_dict["attachments"] = [dict(a) for a in attachments]
-        result.append(row_dict)
+    result = [dict(r) for r in rows]
+    group_attachments(cur, "inbound", result)
 
     conn.close()
     return {
@@ -236,8 +261,9 @@ def upload_shipment_attachment(
     if not file.filename:
         raise HTTPException(status_code=400, detail="No file provided")
 
-    content = read_upload(file)
+        content = read_upload(file)
     original_name = safe_filename(file.filename)
+    media_type = detected_media_type(original_name, content)
     stored_name = uuid.uuid4().hex
 
     conn = get_db()
@@ -263,7 +289,7 @@ def upload_shipment_attachment(
                 INSERT INTO attachments (entity_type, entity_id, filename, stored_name, file_size, mime_type)
                 VALUES ('inbound', ?, ?, ?, ?, ?)
                 """,
-                (shipment_id, original_name, stored_name, len(content), file.content_type or "application/octet-stream"),
+                (shipment_id, original_name, stored_name, len(content), media_type),
             )
             attachment_id = cur.lastrowid
             log_audit(cur, user, "UPLOAD", "inbound", "attachment", attachment_id, f"Uploaded '{original_name}' to inbound shipment #{shipment_id}")

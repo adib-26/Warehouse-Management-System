@@ -1,15 +1,19 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile, File
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, UploadFile, File
+from attachment_lists import group_attachments
 from database import get_db, is_transaction_failure, savepoint
 from config import UPLOAD_DIR
 from dates import business_today, latest_local_today
 from file_utils import (
     IMPORT_INTERRUPTED_DETAIL,
+    detected_media_type,
     import_row_error,
     iter_spreadsheet_rows,
     read_upload,
     safe_filename,
     write_upload_file,
 )
+from idempotency import claim_idempotency, complete_idempotency, replay_response, request_hash
+from stock import InsufficientStock, apply_warehouse_delta, warehouse_quantity
 from import_lookups import find_import_party, lock_import_product
 from schemas import OutboundCreate
 from security import require_permission, log_audit
@@ -67,11 +71,23 @@ def create_outbound(
     ob: OutboundCreate,
     response: Response,
     user: dict = Depends(require_permission("outbound", "write")),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
 ):
     conn = get_db()
     try:
         conn.execute("BEGIN IMMEDIATE")
         cur = conn.cursor()
+        replay = claim_idempotency(
+            cur,
+            user,
+            idempotency_key,
+            request_hash(ob.model_dump(mode="json")),
+            "POST",
+            "/v1/outbound-shipments",
+        )
+        if replay is not None:
+            conn.rollback()
+            return replay_response(replay)
 
         product = cur.execute(
             """
@@ -106,17 +122,25 @@ def create_outbound(
         available_quantity = _quantity_decimal(product["quantity"])
         if quantity <= 0:
             raise HTTPException(status_code=400, detail="Quantity must be positive")
-        if quantity > available_quantity:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Insufficient stock (available: {product['quantity']})",
-            )
 
         dispatch_day = ob.dispatch_date or business_today()
         if dispatch_day > latest_local_today():
             raise HTTPException(
                 status_code=422,
                 detail="dispatch_date cannot be in the future",
+            )
+        batch_tracked = bool(product["batch_tracking_enabled_at"])
+        if not batch_tracked:
+            site_quantity = warehouse_quantity(cur, ob.product_id, ob.warehouse_id)
+            if quantity > site_quantity:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Insufficient stock at this warehouse (available: {site_quantity})",
+                )
+        elif quantity > available_quantity:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Insufficient stock (available: {product['quantity']})",
             )
         dispatch_date = dispatch_day.isoformat()
         cur.execute(
@@ -137,7 +161,6 @@ def create_outbound(
         )
         shipment_id = cur.lastrowid
 
-        batch_tracked = bool(product["batch_tracking_enabled_at"])
         if batch_tracked:
             allocate_outbound_shipment(
                 cur,
@@ -146,6 +169,13 @@ def create_outbound(
             )
             new_qty = available_quantity - quantity
         else:
+            try:
+                apply_warehouse_delta(cur, ob.product_id, ob.warehouse_id, -quantity)
+            except InsufficientStock as exc:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Insufficient stock at this warehouse; retry the outbound order.",
+                ) from exc
             cur.execute(
                 "UPDATE products SET quantity=quantity-?, updated_at=UTC_TIMESTAMP() "
                 "WHERE id=? AND is_forecast_test=0 AND quantity>=?",
@@ -156,13 +186,16 @@ def create_outbound(
             new_qty = available_quantity - quantity
             cur.execute(
                 """
-                INSERT INTO movements (product_id, action_type, delta, reason, source)
-                VALUES (?, 'STOCK_OUT', ?, ?, 'outbound')
+                INSERT INTO movements
+                    (product_id, action_type, delta, reason, source, warehouse_id, created_by)
+                VALUES (?, 'STOCK_OUT', ?, ?, 'outbound', ?, ?)
                 """,
                 (
                     ob.product_id,
                     -quantity,
                     f"Outbound to {customer['name']}: {ob.so_ref or 'no ref'}",
+                    ob.warehouse_id,
+                    user["id"],
                 ),
             )
 
@@ -188,7 +221,6 @@ def create_outbound(
             f"Dispatched {quantity}x '{product['name']}' to {customer['name']} "
             f"({ob.so_ref or 'no ref'})",
         )
-        conn.commit()
         row = cur.execute(
             "SELECT * FROM outbound_shipments WHERE id=?", (shipment_id,)
         ).fetchone()
@@ -196,6 +228,8 @@ def create_outbound(
         resource["product_name"] = product["name"]
         resource["customer_name"] = customer["name"]
         resource["quantity_after"] = _display_quantity(new_qty)
+        complete_idempotency(cur, user, idempotency_key, 201, resource)
+        conn.commit()
     except Exception:
         conn.rollback()
         raise
@@ -266,26 +300,19 @@ def list_outbound(
         JOIN products p ON p.id = ob.product_id
         JOIN customers c ON c.id = ob.customer_id
         LEFT JOIN warehouses w ON w.id = ob.warehouse_id
-        LEFT JOIN (
-            SELECT outbound_id, SUM(quantity) AS allocated_quantity
+        LEFT JOIN LATERAL (
+            SELECT SUM(quantity) AS allocated_quantity
             FROM outbound_batch_allocations
-            GROUP BY outbound_id
-        ) a ON a.outbound_id=ob.id
+            WHERE outbound_id=ob.id
+        ) a ON TRUE
         {where}
         ORDER BY ob.created_at DESC, ob.id DESC LIMIT ? OFFSET ?
         """,
         params + [limit, offset],
     ).fetchall()
 
-    result = []
-    for r in rows:
-        row_dict = dict(r)
-        attachments = cur.execute(
-            "SELECT id, filename, file_size, mime_type FROM attachments WHERE entity_type='outbound' AND entity_id=?",
-            (row_dict["id"],),
-        ).fetchall()
-        row_dict["attachments"] = [dict(a) for a in attachments]
-        result.append(row_dict)
+    result = [dict(r) for r in rows]
+    group_attachments(cur, "outbound", result)
 
     conn.close()
     return {
@@ -327,6 +354,7 @@ def upload_shipment_attachment(
 
     content = read_upload(file)
     original_name = safe_filename(file.filename)
+    media_type = detected_media_type(original_name, content)
     stored_name = uuid.uuid4().hex
 
     conn = get_db()
@@ -352,7 +380,7 @@ def upload_shipment_attachment(
                 INSERT INTO attachments (entity_type, entity_id, filename, stored_name, file_size, mime_type)
                 VALUES ('outbound', ?, ?, ?, ?, ?)
                 """,
-                (shipment_id, original_name, stored_name, len(content), file.content_type or "application/octet-stream"),
+                (shipment_id, original_name, stored_name, len(content), media_type),
             )
             attachment_id = cur.lastrowid
             log_audit(cur, user, "UPLOAD", "outbound", "attachment", attachment_id, f"Uploaded '{original_name}' to outbound shipment #{shipment_id}")
@@ -475,6 +503,12 @@ def import_outbound(file: UploadFile = File(...), user: dict = Depends(require_p
                     "AUTO",
                 )
             else:
+                try:
+                    apply_warehouse_delta(cur, product["id"], warehouse_id, -quantity)
+                except InsufficientStock as exc:
+                    raise ValueError(
+                        f"Insufficient stock at this warehouse for '{product['name']}'"
+                    ) from exc
                 cur.execute(
                     """
                     UPDATE products

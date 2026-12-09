@@ -8,7 +8,8 @@ import zlib
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import ValidationError
 
-from database import forecast_run_lock_name, get_db
+from database import forecast_run_lock_name, get_db, m5_import_lock_name
+from forecast_jobs import dispatch_forecast, forecasts_are_inline, get_job, in_forecast_worker
 from forecasting_models import (
     ARIMA_MIN_HISTORY_DAYS,
     ARIMA_MIN_NONZERO_DAYS,
@@ -39,7 +40,8 @@ ARIMA_MODEL_VERSION_PREFIX = "arima-1-1-1-v1"
 ARIMA_FALLBACK_MODEL_NAME = "Rolling average (fallback)"
 COMPARISON_RUN_MODEL_NAME = "Forecast comparison (4 models)"
 M5_EVALUATION_RUN_MODEL_NAME = "M5 fixed evaluation (4 models)"
-M5_IMPORT_LOCK_NAME = "novaledger_m5_forecast_import"
+def _m5_import_lock_name() -> str:
+    return m5_import_lock_name()
 M5_DAY_ONE = date(2011, 1, 29)
 # A normal forecast run is capped at 1,000 series. Ask the internal stockout
 # projection for every product at once so the alerts endpoint does not repeat
@@ -142,7 +144,11 @@ def _claim_forecast_run(conn, run_id: int) -> None:
     Call before committing the new 'running' row, so the row is never visible
     without its owner. Startup recovery fails runs whose lock has no holder.
     """
-    conn.execute("SELECT GET_LOCK(?, 0)", (forecast_run_lock_name(run_id),))
+    row = conn.execute(
+        "SELECT GET_LOCK(?, 0) AS acquired", (forecast_run_lock_name(run_id),)
+    ).fetchone()
+    if row is None or int(row["acquired"] or 0) != 1:
+        raise ForecastRequestError(409, "This forecast run is already being computed.")
 
 
 def _acquire_m5_import_lock(conn, source: str) -> bool:
@@ -150,7 +156,7 @@ def _acquire_m5_import_lock(conn, source: str) -> bool:
     if source != "M5":
         return False
     row = conn.execute(
-        "SELECT GET_LOCK(?, 0) AS acquired", (M5_IMPORT_LOCK_NAME,)
+        "SELECT GET_LOCK(?, 0) AS acquired", (_m5_import_lock_name(),)
     ).fetchone()
     if row is None or int(row["acquired"] or 0) != 1:
         raise ForecastRequestError(
@@ -164,7 +170,7 @@ def _release_m5_import_lock(conn, acquired: bool) -> None:
     if not acquired:
         return
     try:
-        conn.execute("SELECT RELEASE_LOCK(?)", (M5_IMPORT_LOCK_NAME,))
+        conn.execute("SELECT RELEASE_LOCK(?)", (_m5_import_lock_name(),))
     except Exception:
         logger.debug("Could not release M5 forecast lock", exc_info=True)
 
@@ -311,7 +317,12 @@ def _list_eligible_series(conn, source, as_of_date, series_limit):
 
 
 def _rolling_average_values(conn, source, series_rows, as_of_date, window_days):
-    """Calculate fixed-calendar-window means without materializing zero-filled history."""
+    """Mean of the days a series actually existed inside the calendar window.
+
+    Days before the first observation are not treated as zero, so a new product
+    is not diluted by the full window. Missing days after it starts still count
+    as zero because they are absent from the sum and present in the span.
+    """
     values = {
         (int(row["product_id"]), int(row["warehouse_id"])): 0.0
         for row in series_rows
@@ -322,25 +333,29 @@ def _rolling_average_values(conn, source, series_rows, as_of_date, window_days):
     pair_clause = _series_pair_clause(series_rows)
     rows = conn.execute(
         f"""
-        SELECT product_id, warehouse_id,
-               ROUND(COALESCE(SUM(quantity_sold), 0) / ?, 2) AS predicted_demand
+        SELECT product_id, warehouse_id, COALESCE(SUM(quantity_sold), 0) AS total_sold
         FROM forecast_demand_history
         WHERE source=? AND demand_date BETWEEN ? AND ?
           AND (product_id, warehouse_id) IN ({pair_clause})
         GROUP BY product_id, warehouse_id
         """,
         [
-            window_days,
             source,
             window_start.isoformat(),
             as_of_date.isoformat(),
             *_series_pair_params(series_rows),
         ],
     ).fetchall()
-    for row in rows:
-        values[(int(row["product_id"]), int(row["warehouse_id"]))] = float(
-            row["predicted_demand"]
-        )
+    totals = {
+        (int(row["product_id"]), int(row["warehouse_id"])): float(row["total_sold"])
+        for row in rows
+    }
+    for row in series_rows:
+        key = (int(row["product_id"]), int(row["warehouse_id"]))
+        first_date = date.fromisoformat(str(row["first_date"]))
+        span_start = max(window_start, first_date)
+        span_days = max(1, (as_of_date - span_start).days + 1)
+        values[key] = round(totals.get(key, 0.0) / span_days, 2)
     return values
 
 
@@ -688,6 +703,8 @@ def run_rolling_average(
     user: dict = Depends(require_permission("reports", "write")),
 ):
     """Forecast each eligible product/warehouse series from its trailing daily mean."""
+    if not forecasts_are_inline() and not in_forecast_worker():
+        return dispatch_forecast(user, lambda: run_rolling_average(request, user))
     conn = get_db()
     run_id = None
     m5_lock_acquired = False
@@ -840,6 +857,8 @@ def run_arima_forecast(
     user: dict = Depends(require_permission("reports", "write")),
 ):
     """Fit ARIMA per eligible series, falling back safely when needed."""
+    if not forecasts_are_inline() and not in_forecast_worker():
+        return dispatch_forecast(user, lambda: run_arima_forecast(request, user))
     conn = get_db()
     run_id = None
     m5_lock_acquired = False
@@ -1091,6 +1110,12 @@ def run_arima_forecast(
     finally:
         _release_m5_import_lock(conn, m5_lock_acquired)
         conn.close()
+
+
+@router.get("/jobs/{job_id}")
+def get_forecast_job(job_id: str, user: dict = Depends(require_permission("reports", "read"))):
+    """Poll a forecast that was accepted with HTTP 202."""
+    return get_job(job_id, user)
 
 
 @compat_router.get("/runs")
@@ -1460,6 +1485,8 @@ def start_forecast(
     user: dict = Depends(require_permission("reports", "write")),
 ):
     """Start either forecasting model with one common M5/WMS request shape."""
+    if not forecasts_are_inline() and not in_forecast_worker():
+        return dispatch_forecast(user, lambda: start_forecast(request, user))
     if request.model == "rolling_average":
         result = run_rolling_average(
             RollingAverageForecastRequest(
@@ -1622,6 +1649,8 @@ def compare_forecast_models(
     user: dict = Depends(require_permission("reports", "write")),
 ):
     """Persist four-model predictions and score them on the same holdout dates."""
+    if not forecasts_are_inline() and not in_forecast_worker():
+        return dispatch_forecast(user, lambda: compare_forecast_models(request, user))
     conn = get_db()
     history_cursor = None
     m5_lock_acquired = False
@@ -2068,6 +2097,8 @@ def run_m5_evaluation(
     user: dict = Depends(require_permission("reports", "write")),
 ):
     """Run one immutable, 28-day M5 backtest without training on its holdout."""
+    if not forecasts_are_inline() and not in_forecast_worker():
+        return dispatch_forecast(user, lambda: run_m5_evaluation(request, user))
     conn = get_db()
     history_conn = None
     m5_lock_acquired = False

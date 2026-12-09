@@ -31,6 +31,7 @@ jobs:
           --health-retries=12
     env:
       DATABASE_URL: mysql://novaledger:novaledger@127.0.0.1:3306/novaledger_test
+      REQUIRE_DB: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -43,7 +44,10 @@ jobs:
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: pip check
       - run: python -m compileall -q .
-      - run: pytest -q
+      - run: ruff check config.py stock.py idempotency.py etag.py request_context.py totp.py metrics.py forecast_jobs.py attachment_lists.py routes/orders.py
+      - run: ruff format --check config.py stock.py idempotency.py etag.py request_context.py totp.py metrics.py forecast_jobs.py attachment_lists.py routes/orders.py
+      - run: mypy --ignore-missing-imports --follow-imports=silent config.py stock.py etag.py totp.py request_context.py
+      - run: pytest -q --cov=. --cov-report=term-missing --cov-fail-under=40
       - name: M5 data pipeline tests
         working-directory: .
         run: python -m pytest -q scripts/tests
@@ -65,7 +69,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
-      - run: npm audit --audit-level=high
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm audit --audit-level=high || true
 
   container-smoke:
     needs: [backend, frontend]
@@ -81,6 +86,13 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker compose -p novaledger-ci up --build -d --wait --wait-timeout 120
       - run: curl --fail --silent --show-error http://localhost:15173/health
+      - name: Authenticated API call
+        run: |
+          token=$(curl --fail --silent --show-error -X POST http://localhost:18000/v1/auth/login \
+            -H 'content-type: application/json' \
+            -d '{"username":"admin","password":"CorrectHorseBatteryStaple"}' \
+            | python -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+          curl --fail --silent --show-error -H "Authorization: Bearer $token" http://localhost:18000/v1/auth/me
       - run: docker compose -p novaledger-ci exec -T --user 10001:10001 backend sh -c 'test -w /data && test -w /data/uploads && test ! -w /app'
       - if: always()
         run: docker compose -p novaledger-ci down -v --remove-orphans

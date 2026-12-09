@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, field_validator
 
 from database import IntegrityError, get_db, MODULES, ROLES
-from security import has_permission, hash_password, log_audit, require_permission
+from security import bump_token_version, has_permission, hash_password, log_audit, require_permission
 
 router = APIRouter()
 
@@ -227,6 +227,7 @@ def update_user(user_id: int, u: UserUpdate, user: dict = Depends(require_permis
             changes.append("activated" if u.active else "deactivated")
         if u.password is not None:
             cur.execute("UPDATE users SET password_hash=? WHERE id=?", (hash_password(u.password), user_id))
+            bump_token_version(cur, user_id)
             changes.append("password reset")
 
         if not changes:
@@ -335,7 +336,7 @@ def update_permissions(update: PermissionMatrixUpdate, user: dict = Depends(requ
     return {"roles": ROLES, "modules": MODULES, "entries": [dict(r) for r in rows]}
 
 
-def _query_audit(username, module, action, limit, offset, hidden_modules=()):
+def _query_audit(username, module, action, limit, offset, hidden_modules=(), after_id=None):
     where = "WHERE 1=1"
     params = []
     if username:
@@ -350,6 +351,10 @@ def _query_audit(username, module, action, limit, offset, hidden_modules=()):
     if hidden_modules:
         where += f" AND module NOT IN ({', '.join('?' for _ in hidden_modules)})"
         params.extend(hidden_modules)
+    if after_id is not None:
+        where += " AND id < ?"
+        params.append(after_id)
+        offset = 0
 
     conn = get_db()
     try:
@@ -373,9 +378,10 @@ def admin_audit(
     action: Optional[str] = None,
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
+    after_id: Optional[int] = Query(default=None, ge=1),
     user: dict = Depends(require_permission("admin", "read")),
 ):
-    return _query_audit(username, module, action, limit, offset)
+    return _query_audit(username, module, action, limit, offset, after_id=after_id)
 
 
 audit_router = APIRouter()

@@ -12,7 +12,7 @@ import { useEffect, useId, useRef } from "react";
  * tone="danger" swaps the plain top rule for the hazard stripe; reserve it for
  * destructive confirmations.
  */
-export default function Dialog({ open, onClose, title, children, maxWidth = 560, tone }) {
+export default function Dialog({ open, onClose, title, children, maxWidth = 560, tone, lightDismiss = false }) {
   const ref = useRef(null);
   const titleId = useId();
 
@@ -21,8 +21,8 @@ export default function Dialog({ open, onClose, title, children, maxWidth = 560,
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return undefined;
-    dialog.setAttribute("closedby", "any");
-    if ("closedBy" in HTMLDialogElement.prototype) return undefined;
+    dialog.setAttribute("closedby", lightDismiss ? "any" : "closerequest");
+    if (!lightDismiss || "closedBy" in HTMLDialogElement.prototype) return undefined;
 
     const handlePointer = (event) => {
       if (event.target !== dialog) return;
@@ -36,7 +36,7 @@ export default function Dialog({ open, onClose, title, children, maxWidth = 560,
     };
     dialog.addEventListener("click", handlePointer);
     return () => dialog.removeEventListener("click", handlePointer);
-  }, []);
+  }, [lightDismiss]);
 
   // Keep the element's open state in sync with the `open` prop.
   useEffect(() => {

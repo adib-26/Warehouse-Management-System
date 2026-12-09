@@ -41,7 +41,10 @@ def rolling_average_forecast(
 
     values = [float(value) for value in sales]
     recent = values[-window_days:]
-    prediction = round(sum(recent) / window_days, 2)
+    # A series shorter than the window is averaged over the days it has, and the
+    # caller can see that the history did not fill the window.
+    divisor = max(1, len(recent))
+    prediction = round(sum(recent) / divisor, 2)
     return (prediction,) * forecast_days
 
 
@@ -198,12 +201,23 @@ def project_stockout(
         raise ValueError("At least one daily prediction is required")
 
     receipts_by_date = {}
+    ignored_receipts = []
+    forecast_dates = {item["date"] for item in daily}
     for receipt in replenishments:
         raw_date = receipt["arrival_date"]
         arrival_date = raw_date if isinstance(raw_date, date) else date.fromisoformat(str(raw_date))
         quantity = float(receipt["quantity"])
         if not math.isfinite(quantity) or quantity <= 0:
             raise ValueError("Replenishment quantity must be finite and positive")
+        if arrival_date <= as_of_date or arrival_date not in forecast_dates:
+            ignored_receipts.append(
+                {
+                    "arrival_date": arrival_date.isoformat(),
+                    "quantity": round(quantity, 2),
+                    "reason": "outside_forecast_window",
+                }
+            )
+            continue
         receipts_by_date[arrival_date] = receipts_by_date.get(arrival_date, 0.0) + quantity
 
     lead_time_demand = sum(
@@ -285,5 +299,6 @@ def project_stockout(
         "forecast_horizon_days": len(daily),
         "ending_stock": round(stock, 2),
         "unmet_demand_total": round(unmet_demand_total, 2),
+        "ignored_receipts": ignored_receipts,
         "daily_projection": daily_projection,
     }

@@ -1,10 +1,5 @@
-__pycache__/
-*.py[cod]
-*.db
-*.db-*
-uploads/
-.venv/
-venv/
-.env
-.env.*
-.git/
+tests
+__pycache__
+.pytest_cache
+*.pyc
+.venv

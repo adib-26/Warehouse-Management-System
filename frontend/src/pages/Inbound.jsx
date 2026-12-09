@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { authFetch, downloadAttachment as apiDownloadAttachment } from "../api";
+import { authFetch, newIdempotencyKey, downloadAttachment as apiDownloadAttachment } from "../api";
 import { useAuth } from "../AuthContext";
 import Dialog from "../components/Dialog";
 import BalanceStrip from "../components/BalanceStrip";
@@ -7,6 +7,16 @@ import InlineAlert from "../components/InlineAlert";
 import { useConfirm } from "../components/FeedbackProvider";
 import { formatPlainDate, formatQuantity, responseErrorMessage } from "../format";
 import PageHeader from "../components/PageHeader";
+
+async function loadList(path, setter) {
+  try {
+    const response = await authFetch(path);
+    const data = await response.json().catch(() => ({}));
+    setter(response.ok && Array.isArray(data.data) ? data.data : []);
+  } catch (error) {
+    if (error?.name !== "AbortError") setter([]);
+  }
+}
 
 function localDate() {
   const now = new Date();
@@ -19,11 +29,15 @@ export default function Inbound() {
   const confirm = useConfirm();
   const [products, setProducts] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
+  const [warehouses, setWarehouses] = useState([]);
   const [shipments, setShipments] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
+  const submitLock = useRef(false);
   const [form, setForm] = useState({
     product_id: "",
     supplier_id: "",
-    quantity: 1,
+    warehouse_id: "",
+    quantity: "1",
     invoice_ref: "",
     received_date: localDate(),
     notes: "",
@@ -39,32 +53,56 @@ export default function Inbound() {
   const [dragging, setDragging] = useState(false);
 
   const loadData = () => {
-    authFetch(`/products?limit=500`).then(r => r.json()).then(d => setProducts(d.data)).catch(() => {});
-    authFetch(`/suppliers?limit=500`).then(r => r.json()).then(d => setSuppliers(d.data)).catch(() => {});
-    authFetch(`/inbound-shipments?limit=100`).then(r => r.json()).then(d => setShipments(d.data)).catch(() => {});
+    loadList("/products?limit=500", setProducts);
+    loadList("/suppliers?limit=500", setSuppliers);
+    loadList("/warehouses?limit=500", setWarehouses);
+    loadList("/inbound-shipments?limit=100", setShipments);
   };
 
-  useEffect(() => { loadData(); }, []);
+  useEffect(() => {
+    loadList("/products?limit=500", setProducts);
+    loadList("/suppliers?limit=500", setSuppliers);
+    loadList("/warehouses?limit=500", setWarehouses);
+    loadList("/inbound-shipments?limit=100", setShipments);
+  }, []);
 
   const logInbound = async (e) => {
     e.preventDefault();
-    if (!form.product_id || !form.supplier_id || form.quantity <= 0) return;
+    const quantity = Number(form.quantity);
+    if (!form.product_id || !form.supplier_id || !Number.isFinite(quantity) || quantity <= 0) return;
+    if (submitLock.current) return;
+    submitLock.current = true;
+    setSubmitting(true);
     try {
       const res = await authFetch(`/inbound-shipments`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, product_id: Number(form.product_id), supplier_id: Number(form.supplier_id), quantity: Number(form.quantity) }),
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": newIdempotencyKey(),
+        },
+        body: JSON.stringify({
+          product_id: Number(form.product_id),
+          supplier_id: Number(form.supplier_id),
+          warehouse_id: form.warehouse_id ? Number(form.warehouse_id) : null,
+          quantity,
+          invoice_ref: form.invoice_ref,
+          received_date: form.received_date || null,
+          notes: form.notes,
+        }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.status === 201) {
         setMessage({ type: "success", text: `${data.quantity}x ${data.product_name} received from ${data.supplier_name}. New stock: ${data.quantity_after}` });
-        setForm({ product_id: "", supplier_id: "", quantity: 1, invoice_ref: "", received_date: localDate(), notes: "" });
+        setForm({ product_id: "", supplier_id: "", warehouse_id: "", quantity: "1", invoice_ref: "", received_date: localDate(), notes: "" });
         loadData();
       } else {
-        setMessage({ type: "error", text: data.detail || "Failed to log inbound." });
+        setMessage({ type: "error", text: responseErrorMessage(data, "Failed to log inbound.") });
       }
     } catch {
       setMessage({ type: "error", text: "Could not reach the API." });
+    } finally {
+      submitLock.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -220,8 +258,8 @@ export default function Inbound() {
           <form onSubmit={logInbound}>
             <div className="form-grid" style={{ marginBottom: 16 }}>
               <div className="input-group">
-                <label className="input-label">Product *</label>
-                <select className="select" value={form.product_id} onChange={e => setForm({ ...form, product_id: e.target.value })} required>
+                <label className="input-label" htmlFor="inbound-product">Product *</label>
+                <select id="inbound-product" className="select" value={form.product_id} onChange={e => setForm({ ...form, product_id: e.target.value })} required>
                   <option value="">Select product...</option>
                   {products.filter(p => !p.archived && !p.is_forecast_test).map(p => (
                     <option key={p.id} value={p.id} disabled={!!p.batch_tracking_enabled_at}>
@@ -231,8 +269,8 @@ export default function Inbound() {
                 </select>
               </div>
               <div className="input-group">
-                <label className="input-label">Supplier *</label>
-                <select className="select" value={form.supplier_id} onChange={e => setForm({ ...form, supplier_id: e.target.value })} required>
+                <label className="input-label" htmlFor="inbound-supplier">Supplier *</label>
+                <select id="inbound-supplier" className="select" value={form.supplier_id} onChange={e => setForm({ ...form, supplier_id: e.target.value })} required>
                   <option value="">Select supplier...</option>
                   {suppliers.map(s => (
                     <option key={s.id} value={s.id}>{s.name}</option>
@@ -240,20 +278,29 @@ export default function Inbound() {
                 </select>
               </div>
               <div className="input-group">
-                <label className="input-label">Quantity *</label>
-                <input className="input" type="number" min="0.01" step="0.01" value={form.quantity} onChange={e => setForm({ ...form, quantity: Number(e.target.value) })} required />
+                <label className="input-label" htmlFor="inbound-quantity">Quantity *</label>
+                <input id="inbound-quantity" className="input" type="number" min="0.01" step="0.01" value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })} required />
               </div>
               <div className="input-group">
-                <label className="input-label">Invoice / Ref #</label>
-                <input className="input" placeholder="INV-00123" value={form.invoice_ref} onChange={e => setForm({ ...form, invoice_ref: e.target.value })} />
+                <label className="input-label" htmlFor="inbound-invoice">Invoice / Ref #</label>
+                <input id="inbound-invoice" className="input" placeholder="INV-00123" value={form.invoice_ref} onChange={e => setForm({ ...form, invoice_ref: e.target.value })} />
               </div>
               <div className="input-group">
-                <label className="input-label">Received Date</label>
-                <input className="input" type="date" value={form.received_date} onChange={e => setForm({ ...form, received_date: e.target.value })} />
+                <label className="input-label" htmlFor="inbound-warehouse">Warehouse</label>
+                <select id="inbound-warehouse" className="select" value={form.warehouse_id} onChange={e => setForm({ ...form, warehouse_id: e.target.value })}>
+                  <option value="">Unallocated</option>
+                  {warehouses.map(warehouse => (
+                    <option key={warehouse.id} value={warehouse.id}>{warehouse.name} ({warehouse.warehouse_code})</option>
+                  ))}
+                </select>
               </div>
               <div className="input-group">
-                <label className="input-label">Notes</label>
-                <input className="input" placeholder="Additional notes..." value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} />
+                <label className="input-label" htmlFor="inbound-date">Received Date</label>
+                <input id="inbound-date" className="input" type="date" value={form.received_date} onChange={e => setForm({ ...form, received_date: e.target.value })} />
+              </div>
+              <div className="input-group">
+                <label className="input-label" htmlFor="inbound-notes">Notes</label>
+                <input id="inbound-notes" className="input" placeholder="Additional notes..." value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} />
               </div>
             </div>
 
@@ -270,8 +317,8 @@ export default function Inbound() {
             )}
 
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
-              <button type="submit" className="btn btn-primary btn-sm" disabled={!form.product_id || !form.supplier_id || form.quantity <= 0}>
-                Log Inbound
+              <button type="submit" className="btn btn-primary btn-sm" disabled={submitting || !form.product_id || !form.supplier_id || Number(form.quantity) <= 0}>
+                {submitting ? "Saving..." : "Log Inbound"}
               </button>
             </div>
           </form>

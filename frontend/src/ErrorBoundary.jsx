@@ -19,7 +19,7 @@ export default class ErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       return (
-        <main role="alert" style={{ padding: 24 }}>
+        <div role="alert" style={{ padding: 24 }}>
           <div className="card" style={{ maxWidth: 700, margin: "40px auto" }}>
             <div className="card-body" style={{ padding: 32 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 16 }}>
@@ -63,7 +63,7 @@ export default class ErrorBoundary extends React.Component {
               </button>
             </div>
           </div>
-        </main>
+        </div>
       );
     }
 

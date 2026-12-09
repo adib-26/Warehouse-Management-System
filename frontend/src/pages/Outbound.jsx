@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { authFetch, downloadAttachment as apiDownloadAttachment } from "../api";
+import { authFetch, newIdempotencyKey, downloadAttachment as apiDownloadAttachment } from "../api";
 import { useAuth } from "../AuthContext";
 import Dialog from "../components/Dialog";
 import BalanceStrip from "../components/BalanceStrip";
@@ -7,6 +7,16 @@ import InlineAlert from "../components/InlineAlert";
 import { useConfirm } from "../components/FeedbackProvider";
 import { formatPlainDate, formatQuantity, responseErrorMessage } from "../format";
 import PageHeader from "../components/PageHeader";
+
+async function loadList(path, setter) {
+  try {
+    const response = await authFetch(path);
+    const data = await response.json().catch(() => ({}));
+    setter(response.ok && Array.isArray(data.data) ? data.data : []);
+  } catch (error) {
+    if (error?.name !== "AbortError") setter([]);
+  }
+}
 
 function localDate() {
   const now = new Date();
@@ -21,11 +31,13 @@ export default function Outbound() {
   const [customers, setCustomers] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
   const [shipments, setShipments] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
+  const submitLock = useRef(false);
   const [form, setForm] = useState({
     product_id: "",
     customer_id: "",
     warehouse_id: "",
-    quantity: 1,
+    quantity: "1",
     so_ref: "",
     dispatch_date: localDate(),
     notes: "",
@@ -41,42 +53,59 @@ export default function Outbound() {
   const [dragging, setDragging] = useState(false);
 
   const loadData = () => {
-    authFetch(`/products?limit=500`).then(r => r.json()).then(d => setProducts(d.data)).catch(() => {});
-    authFetch(`/customers?limit=500`).then(r => r.json()).then(d => setCustomers(d.data)).catch(() => {});
-    authFetch(`/warehouses?limit=500`).then(r => r.json()).then(d => setWarehouses(d.data)).catch(() => {});
-    authFetch(`/outbound-shipments?limit=100`).then(r => r.json()).then(d => setShipments(d.data)).catch(() => {});
+    loadList("/products?limit=500", setProducts);
+    loadList("/customers?limit=500", setCustomers);
+    loadList("/warehouses?limit=500", setWarehouses);
+    loadList("/outbound-shipments?limit=100", setShipments);
   };
 
-  useEffect(() => { loadData(); }, []);
+  useEffect(() => {
+    loadList("/products?limit=500", setProducts);
+    loadList("/customers?limit=500", setCustomers);
+    loadList("/warehouses?limit=500", setWarehouses);
+    loadList("/outbound-shipments?limit=100", setShipments);
+  }, []);
 
   const selectedProduct = products.find(p => p.id === Number(form.product_id));
-  const insufficientStock = selectedProduct && form.quantity > selectedProduct.quantity;
+  const quantityNumber = Number(form.quantity);
+  const insufficientStock = selectedProduct && Number.isFinite(quantityNumber) && quantityNumber > Number(selectedProduct.quantity);
 
   const logOutbound = async (e) => {
     e.preventDefault();
-    if (!form.product_id || !form.customer_id || !form.warehouse_id || form.quantity <= 0 || insufficientStock) return;
+    if (!form.product_id || !form.customer_id || !form.warehouse_id || !Number.isFinite(quantityNumber) || quantityNumber <= 0 || insufficientStock) return;
+    if (submitLock.current) return;
+    submitLock.current = true;
+    setSubmitting(true);
     try {
       const res = await authFetch(`/outbound-shipments`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": newIdempotencyKey(),
+        },
         body: JSON.stringify({
-          ...form,
           product_id: Number(form.product_id),
           customer_id: Number(form.customer_id),
           warehouse_id: Number(form.warehouse_id),
-          quantity: Number(form.quantity),
+          quantity: quantityNumber,
+          so_ref: form.so_ref,
+          dispatch_date: form.dispatch_date || null,
+          notes: form.notes,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.status === 201) {
         setMessage({ type: "success", text: `${data.quantity}x ${data.product_name} dispatched to ${data.customer_name}. Remaining stock: ${data.quantity_after}` });
-        setForm({ product_id: "", customer_id: "", warehouse_id: "", quantity: 1, so_ref: "", dispatch_date: localDate(), notes: "" });
+        setForm({ product_id: "", customer_id: "", warehouse_id: "", quantity: "1", so_ref: "", dispatch_date: localDate(), notes: "" });
         loadData();
       } else {
-        setMessage({ type: "error", text: data.detail || "Failed to log outbound." });
+        setMessage({ type: "error", text: responseErrorMessage(data, "Failed to log outbound.") });
       }
     } catch {
       setMessage({ type: "error", text: "Could not reach the API." });
+    } finally {
+      submitLock.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -230,8 +259,8 @@ export default function Outbound() {
           <form onSubmit={logOutbound}>
             <div className="form-grid" style={{ marginBottom: 16 }}>
               <div className="input-group">
-                <label className="input-label">Product *</label>
-                <select className="select" value={form.product_id} onChange={e => setForm({ ...form, product_id: e.target.value })} required>
+                <label className="input-label" htmlFor="outbound-product">Product *</label>
+                <select id="outbound-product" className="select" value={form.product_id} onChange={e => setForm({ ...form, product_id: e.target.value })} required>
                   <option value="">Select product...</option>
                   {products.filter(p => !p.archived && !p.is_forecast_test).map(p => (
                     <option key={p.id} value={p.id}>{p.name} ({p.sku}) - {formatQuantity(p.quantity)} in stock</option>
@@ -239,8 +268,8 @@ export default function Outbound() {
                 </select>
               </div>
               <div className="input-group">
-                <label className="input-label">Customer *</label>
-                <select className="select" value={form.customer_id} onChange={e => setForm({ ...form, customer_id: e.target.value })} required>
+                <label className="input-label" htmlFor="outbound-customer">Customer *</label>
+                <select id="outbound-customer" className="select" value={form.customer_id} onChange={e => setForm({ ...form, customer_id: e.target.value })} required>
                   <option value="">Select customer...</option>
                   {customers.map(c => (
                     <option key={c.id} value={c.id}>{c.name}</option>
@@ -248,8 +277,8 @@ export default function Outbound() {
                 </select>
               </div>
               <div className="input-group">
-                <label className="input-label">Warehouse *</label>
-                <select className="select" value={form.warehouse_id} onChange={e => setForm({ ...form, warehouse_id: e.target.value })} required>
+                <label className="input-label" htmlFor="outbound-warehouse">Warehouse *</label>
+                <select id="outbound-warehouse" className="select" value={form.warehouse_id} onChange={e => setForm({ ...form, warehouse_id: e.target.value })} required>
                   <option value="">Select warehouse...</option>
                   {warehouses.map(w => (
                     <option key={w.id} value={w.id}>{w.name} ({w.warehouse_code})</option>
@@ -257,20 +286,20 @@ export default function Outbound() {
                 </select>
               </div>
               <div className="input-group">
-                <label className="input-label">Quantity *</label>
-                <input className="input" type="number" min="0.01" step="0.01" value={form.quantity} onChange={e => setForm({ ...form, quantity: Number(e.target.value) })} required />
+                <label className="input-label" htmlFor="outbound-quantity">Quantity *</label>
+                <input id="outbound-quantity" className="input" type="number" min="0.01" step="0.01" value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })} required />
               </div>
               <div className="input-group">
-                <label className="input-label">SO / Ref #</label>
-                <input className="input" placeholder="SO-00123" value={form.so_ref} onChange={e => setForm({ ...form, so_ref: e.target.value })} />
+                <label className="input-label" htmlFor="outbound-ref">SO / Ref #</label>
+                <input id="outbound-ref" className="input" placeholder="SO-00123" value={form.so_ref} onChange={e => setForm({ ...form, so_ref: e.target.value })} />
               </div>
               <div className="input-group">
-                <label className="input-label">Dispatch Date</label>
-                <input className="input" type="date" value={form.dispatch_date} onChange={e => setForm({ ...form, dispatch_date: e.target.value })} />
+                <label className="input-label" htmlFor="outbound-date">Dispatch Date</label>
+                <input id="outbound-date" className="input" type="date" value={form.dispatch_date} onChange={e => setForm({ ...form, dispatch_date: e.target.value })} />
               </div>
               <div className="input-group">
-                <label className="input-label">Notes</label>
-                <input className="input" placeholder="Additional notes..." value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} />
+                <label className="input-label" htmlFor="outbound-notes">Notes</label>
+                <input id="outbound-notes" className="input" placeholder="Additional notes..." value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} />
               </div>
             </div>
 
@@ -296,7 +325,7 @@ export default function Outbound() {
             )}
 
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
-              <button type="submit" className="btn btn-primary btn-sm" disabled={!form.product_id || !form.customer_id || !form.warehouse_id || form.quantity <= 0 || insufficientStock}>
+              <button type="submit" className="btn btn-primary btn-sm" disabled={submitting || !form.product_id || !form.customer_id || !form.warehouse_id || Number(form.quantity) <= 0 || insufficientStock}>
                 Log Outbound
               </button>
             </div>

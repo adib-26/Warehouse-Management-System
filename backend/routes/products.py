@@ -1,6 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, UploadFile, File
 from fastapi.responses import StreamingResponse
 from database import IntegrityError, get_db, is_transaction_failure, savepoint
+from etag import enforce_if_match, row_etag
+from stock import allocated_quantity, apply_warehouse_delta
 from file_utils import (
     IMPORT_INTERRUPTED_DETAIL,
     import_row_error,
@@ -9,7 +11,7 @@ from file_utils import (
     safe_filename,
 )
 from schemas import TEXT_MAX_LENGTH, ProductCreate, ProductReorderSettingsRequest, ProductUpdate
-from security import require_permission, log_audit
+from security import check_permission, require_permission, log_audit
 from typing import Optional
 import csv
 import io
@@ -62,21 +64,21 @@ def list_products(
         where += " AND archived=0"
 
     if q:
-        where += " AND (LOWER(name) LIKE ? OR LOWER(sku) LIKE ? OR LOWER(description) LIKE ?)"
-        like = f"%{q.lower()}%"
+        where += " AND (name LIKE ? OR sku LIKE ? OR description LIKE ?)"
+        like = f"%{q}%"
         params.extend([like, like, like])
 
     if category:
-        where += " AND LOWER(category) = ?"
-        params.append(category.lower())
+        where += " AND category = ?"
+        params.append(category)
 
     if tag:
-        where += " AND LOWER(tags) LIKE ?"
-        params.append(f"%{tag.lower()}%")
+        where += " AND tags LIKE ?"
+        params.append(f"%{tag}%")
 
     if sku:
-        where += " AND LOWER(sku) LIKE ?"
-        params.append(f"%{sku.lower()}%")
+        where += " AND sku = ?"
+        params.append(sku)
 
     if low_stock:
         where += " AND quantity <= low_stock"
@@ -92,7 +94,7 @@ def list_products(
     conn.close()
 
     return {
-        "data": [dict(r) for r in rows],
+        "data": [_public_product(r) for r in rows],
         "meta": {"total": total, "limit": limit, "offset": offset},
     }
 
@@ -112,15 +114,15 @@ def export_products(
     params.append(1 if archived is True else 0)
 
     if q:
-        where += " AND (LOWER(name) LIKE ? OR LOWER(sku) LIKE ? OR LOWER(description) LIKE ?)"
-        like = f"%{q.lower()}%"
+        where += " AND (name LIKE ? OR sku LIKE ? OR description LIKE ?)"
+        like = f"%{q}%"
         params.extend([like, like, like])
     if category:
-        where += " AND LOWER(category)=?"
-        params.append(category.lower())
+        where += " AND category=?"
+        params.append(category)
     if tag:
-        where += " AND LOWER(tags) LIKE ?"
-        params.append(f"%{tag.lower()}%")
+        where += " AND tags LIKE ?"
+        params.append(f"%{tag}%")
     if low_stock:
         where += " AND quantity <= low_stock"
 
@@ -130,7 +132,7 @@ def export_products(
     )
 
     def stream_csv():
-        conn = get_db()
+        conn = get_db(dedicated=True)
         try:
             cursor = conn.execute(query, params)
             output = io.StringIO(newline="")
@@ -183,8 +185,40 @@ def get_product_facets(user: dict = Depends(require_permission("products", "read
     return {"categories": categories, "tags": tags}
 
 
+def _public_product(row) -> dict:
+    data = dict(row)
+    if "id" in data and "updated_at" in data:
+        data["etag"] = row_etag(data)
+    return data
+
+
+def _require_stock_write(user: dict, quantity) -> None:
+    if quantity is not None and Decimal(str(quantity)) != 0:
+        check_permission(user, "stock", "write")
+
+
+@router.get("/barcode/{sku}")
+def get_product_by_sku(sku: str, user: dict = Depends(require_permission("products", "read"))):
+    """Exact SKU lookup for a scanner. Deleted products are not returned."""
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT * FROM products WHERE sku=? AND deleted=0 AND is_forecast_test=0",
+            (sku,),
+        ).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return _public_product(row)
+
+
 @router.get("/{product_id}")
-def get_product(product_id: int, user: dict = Depends(require_permission("products", "read"))):
+def get_product(
+    product_id: int,
+    response: Response,
+    user: dict = Depends(require_permission("products", "read")),
+):
     conn = get_db()
     row = conn.execute(
         "SELECT * FROM products WHERE id=? AND deleted=0 AND is_forecast_test=0",
@@ -193,7 +227,9 @@ def get_product(product_id: int, user: dict = Depends(require_permission("produc
     conn.close()
     if not row:
         raise HTTPException(status_code=404, detail="Product not found")
-    return dict(row)
+    payload = _public_product(row)
+    response.headers["ETag"] = payload["etag"]
+    return payload
 
 
 @router.post("", status_code=201)
@@ -202,9 +238,17 @@ def create_product(
     response: Response,
     user: dict = Depends(require_permission("products", "write")),
 ):
+    _require_stock_write(user, p.quantity)
     conn = get_db()
     try:
         cur = conn.cursor()
+        if p.warehouse_id is not None:
+            warehouse = cur.execute(
+                "SELECT id FROM warehouses WHERE id=? AND active=1 AND is_forecast_test=0",
+                (p.warehouse_id,),
+            ).fetchone()
+            if warehouse is None:
+                raise HTTPException(status_code=404, detail="Warehouse not found or inactive")
         try:
             cur.execute(
                 """
@@ -216,11 +260,17 @@ def create_product(
             )
             product_id = cur.lastrowid
         except IntegrityError as exc:
-            raise HTTPException(status_code=409, detail="SKU already exists") from exc
+            raise HTTPException(
+                status_code=409,
+                detail="SKU already exists. A deleted product no longer holds its SKU.",
+            ) from exc
 
+        if p.warehouse_id is not None and p.quantity:
+            apply_warehouse_delta(cur, product_id, p.warehouse_id, p.quantity)
         cur.execute(
-            "INSERT INTO movements (product_id, action_type, delta, reason, source) VALUES (?, 'CREATE', ?, ?, 'catalog')",
-            (product_id, p.quantity, "Product created"),
+            "INSERT INTO movements (product_id, action_type, delta, reason, source, warehouse_id) "
+            "VALUES (?, 'CREATE', ?, ?, 'catalog', ?)",
+            (product_id, p.quantity, "Product created", p.warehouse_id),
         )
         log_audit(cur, user, "CREATE", "products", "product", product_id, f"Created product '{p.name}' ({p.sku})")
         conn.commit()
@@ -233,14 +283,21 @@ def create_product(
         conn.close()
 
     response.headers["Location"] = f"/v1/products/{product_id}"
-    return dict(row)
+    payload = _public_product(row)
+    response.headers["ETag"] = payload["etag"]
+    return payload
 
 
 @router.patch("/{product_id}")
-def update_product(product_id: int, p: ProductUpdate, user: dict = Depends(require_permission("products", "write"))):
+def update_product(
+    product_id: int,
+    p: ProductUpdate,
+    request: Request,
+    user: dict = Depends(require_permission("products", "write")),
+):
     conn = get_db()
     try:
-        return _update_product(conn, product_id, p, user)
+        return _update_product(conn, product_id, p, user, request.headers.get("if-match"))
     except Exception:
         # Release the product row lock immediately on any failure.
         conn.rollback()
@@ -249,7 +306,7 @@ def update_product(product_id: int, p: ProductUpdate, user: dict = Depends(requi
         conn.close()
 
 
-def _update_product(conn, product_id: int, p: ProductUpdate, user: dict):
+def _update_product(conn, product_id: int, p: ProductUpdate, user: dict, if_match: str | None):
     conn.execute("BEGIN IMMEDIATE")
     cur = conn.cursor()
 
@@ -259,6 +316,7 @@ def _update_product(conn, product_id: int, p: ProductUpdate, user: dict):
     ).fetchone()
     if not existing:
         raise HTTPException(status_code=404, detail="Product not found")
+    enforce_if_match(if_match, existing)
 
     fields = {}
     for key, value in p.model_dump(exclude_unset=True).items():
@@ -288,10 +346,25 @@ def _update_product(conn, product_id: int, p: ProductUpdate, user: dict):
     if not fields:
         return dict(existing)
 
+    if "quantity" in fields:
+        _require_stock_write(user, Decimal(str(fields["quantity"])) - Decimal(str(existing["quantity"])))
+        held = allocated_quantity(cur, product_id)
+        if Decimal(str(fields["quantity"])) < held:
+            raise HTTPException(
+                status_code=409,
+                detail="Quantity cannot be less than the stock already stored in warehouses.",
+            )
+
     if "sku" in fields:
-        cur.execute("SELECT id FROM products WHERE sku=? AND id!=?", (fields["sku"], product_id))
+        cur.execute(
+            "SELECT id FROM products WHERE sku=? AND id!=? AND deleted=0",
+            (fields["sku"], product_id),
+        )
         if cur.fetchone():
-            raise HTTPException(status_code=409, detail="SKU already exists")
+            raise HTTPException(
+                status_code=409,
+                detail="SKU already exists. A deleted product no longer holds its SKU.",
+            )
 
     set_clause = ", ".join(f"{k}=?" for k in fields)
     values = list(fields.values())
@@ -304,7 +377,10 @@ def _update_product(conn, product_id: int, p: ProductUpdate, user: dict):
         )
     except IntegrityError as exc:
         # Another request claimed the SKU after the check above.
-        raise HTTPException(status_code=409, detail="SKU already exists") from exc
+        raise HTTPException(
+            status_code=409,
+            detail="SKU already exists. A deleted product no longer holds its SKU.",
+        ) from exc
 
     quantity_delta = (
         Decimal(str(fields.get("quantity", existing["quantity"])))
@@ -343,7 +419,7 @@ def _update_product(conn, product_id: int, p: ProductUpdate, user: dict):
     conn.commit()
 
     row = cur.execute("SELECT * FROM products WHERE id=?", (product_id,)).fetchone()
-    return dict(row)
+    return _public_product(row)
 
 
 @compat_reorder_router.put("/{product_id}/reorder-settings")
@@ -502,6 +578,18 @@ def import_products(file: UploadFile = File(...), user: dict = Depends(require_p
 
         quantity = as_quantity(_default_if_blank(data.get("quantity"), 0))
         low_stock = as_quantity(_default_if_blank(data.get("low_stock"), 10))
+        _require_stock_write(user, quantity)
+        warehouse_code = _cell_text(data.get("warehouse_code"))
+        warehouse_id = None
+        if warehouse_code:
+            warehouse = cur.execute(
+                "SELECT id FROM warehouses WHERE warehouse_code=? AND active=1 AND is_forecast_test=0",
+                (warehouse_code,),
+            ).fetchone()
+            if warehouse is None:
+                errors.append(f"Row {row_num}: Warehouse '{warehouse_code}' not found")
+                return
+            warehouse_id = warehouse["id"]
 
         try:
             # A plain INSERT inside a savepoint: a failed row leaves no partial
@@ -523,10 +611,13 @@ def import_products(file: UploadFile = File(...), user: dict = Depends(require_p
                         low_stock,
                     ),
                 )
+                product_id = cur.lastrowid
+                if warehouse_id is not None and quantity:
+                    apply_warehouse_delta(cur, product_id, warehouse_id, quantity)
                 cur.execute(
-                    "INSERT INTO movements (product_id, action_type, delta, reason, source) "
-                    "VALUES (?, 'CREATE', ?, 'Product imported', 'import')",
-                    (cur.lastrowid, quantity),
+                    "INSERT INTO movements (product_id, action_type, delta, reason, source, warehouse_id) "
+                    "VALUES (?, 'CREATE', ?, 'Product imported', 'import', ?)",
+                    (product_id, quantity, warehouse_id),
                 )
         except IntegrityError as exc:
             if exc.args and exc.args[0] == 1062:

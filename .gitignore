@@ -16,6 +16,10 @@ backend/uploads/
 .env.*
 !.env.example
 
+# Local audit notes stay off the remote
+audit.md
+audits.md
+
 # Frontend
 frontend/node_modules/
 frontend/dist/

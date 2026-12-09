@@ -21,4 +21,4 @@ RUN chmod 755 /usr/local/bin/novaledger-entrypoint \
     && chown -R appuser:appuser /data
 
 ENTRYPOINT ["/usr/local/bin/novaledger-entrypoint"]
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]

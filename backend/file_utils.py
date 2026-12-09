@@ -8,7 +8,7 @@ from pathlib import Path, PurePosixPath
 
 from pymysql.err import DataError, IntegrityError
 
-from config import MAX_UPLOAD_BYTES
+from config import MAX_IMPORT_ROWS, MAX_UNCOMPRESSED_BYTES, MAX_UPLOAD_BYTES
 
 IMPORT_INTERRUPTED_DETAIL = (
     "The import was rolled back because another update locked the same records "
@@ -57,6 +57,68 @@ def _is_blank(value) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
+def _reject_oversized_workbook(content: bytes) -> None:
+    """Refuse a zip whose uncompressed entries exceed the import cap."""
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(content))
+    except zipfile.BadZipFile:
+        return
+    total = 0
+    try:
+        for info in archive.infolist():
+            total += max(0, info.file_size)
+            if total > MAX_UNCOMPRESSED_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail=(
+                        "Uncompressed spreadsheet is too large; "
+                        f"maximum size is {MAX_UNCOMPRESSED_BYTES} bytes"
+                    ),
+                )
+    finally:
+        archive.close()
+
+
+def _limit_rows(rows):
+    count = 0
+    for item in rows:
+        count += 1
+        if count > MAX_IMPORT_ROWS:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Import exceeds the maximum of {MAX_IMPORT_ROWS} rows",
+            )
+        yield item
+
+
+def detected_media_type(filename: str, content: bytes) -> str:
+    """Accept a fixed set of attachment types and ignore the browser's MIME claim."""
+    extension = os.path.splitext(filename or "")[1].lower()
+    if extension == ".pdf" and content.startswith(b"%PDF"):
+        return "application/pdf"
+    if extension == ".png" and content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if extension in {".jpg", ".jpeg"} and content.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if extension == ".gif" and (content.startswith(b"GIF87a") or content.startswith(b"GIF89a")):
+        return "image/gif"
+    if extension == ".csv":
+        sample = content[:8192]
+        if b"\x00" in sample:
+            raise HTTPException(status_code=415, detail="CSV attachments must be text")
+        try:
+            sample.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(status_code=415, detail="CSV attachments must be UTF-8") from exc
+        return "text/csv"
+    if extension == ".xlsx" and content.startswith(b"PK\x03\x04"):
+        return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    raise HTTPException(
+        status_code=415,
+        detail="Only PDF, PNG, JPEG, GIF, CSV, and XLSX attachments are allowed",
+    )
+
+
 def iter_spreadsheet_rows(content: bytes, ext: str):
     """Yield ``(row_number, {lowercase header: value})`` from a CSV or XLSX upload.
 
@@ -75,7 +137,7 @@ def iter_spreadsheet_rows(content: bytes, ext: str):
             ) from exc
         reader = csv.DictReader(io.StringIO(text, newline=""))
         try:
-            for row_number, row in enumerate(reader, start=2):
+            for row_number, row in _limit_rows(enumerate(reader, start=2)):
                 values = {
                     _header(key): value for key, value in row.items() if key is not None
                 }
@@ -90,6 +152,7 @@ def iter_spreadsheet_rows(content: bytes, ext: str):
 
     if ext != ".xlsx":
         raise HTTPException(status_code=400, detail="Only CSV and XLSX files are supported")
+    _reject_oversized_workbook(content)
     try:
         import openpyxl
         from openpyxl.utils.exceptions import InvalidFileException
@@ -110,7 +173,7 @@ def iter_spreadsheet_rows(content: bytes, ext: str):
         sheet.reset_dimensions()
         rows = sheet.iter_rows(values_only=True)
         headers = [_header(value) for value in next(rows, ())]
-        for row_number, row in enumerate(rows, start=2):
+        for row_number, row in _limit_rows(enumerate(rows, start=2)):
             if all(_is_blank(value) for value in row):
                 continue
             yield row_number, dict(zip(headers, row))

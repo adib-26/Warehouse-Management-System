@@ -1,6 +1,7 @@
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from etag import enforce_if_match
 
 from database import IntegrityError, get_db
 from schemas import WarehouseCreate, WarehouseUpdate
@@ -33,8 +34,8 @@ def list_warehouses(
         if not include_inactive:
             where += " AND active=1"
         if q:
-            where += " AND (LOWER(warehouse_code) LIKE ? OR LOWER(name) LIKE ?)"
-            term = f"%{q.lower()}%"
+            where += " AND (warehouse_code LIKE ? OR name LIKE ?)"
+            term = f"%{q}%"
             params.extend((term, term))
         total = conn.execute(
             f"SELECT COUNT(*) FROM warehouses {where}", params
@@ -112,6 +113,7 @@ def create_warehouse(
 def update_warehouse(
     warehouse_id: int,
     warehouse: WarehouseUpdate,
+    request: Request,
     user: dict = Depends(require_permission("admin", "write")),
 ):
     conn = get_db()
@@ -123,6 +125,7 @@ def update_warehouse(
         ).fetchone()
         if not existing:
             raise HTTPException(status_code=404, detail="Warehouse not found")
+        enforce_if_match(request.headers.get("if-match"), existing)
 
         fields = {
             key: value

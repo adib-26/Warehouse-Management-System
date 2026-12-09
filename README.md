@@ -45,7 +45,19 @@ Stop the stack with `docker compose down`.
 
 ### Without Docker
 
-Start MySQL yourself, point `DATABASE_URL` and `DATABASE_PASSWORD` at it, then run the two processes.
+Start MySQL yourself, then export the same security settings Compose would set. An unset `APP_ENV` is production: the API refuses to start without a unique `SECRET_KEY` of at least 32 characters, and it refuses `admin123` everywhere except `APP_ENV=test`. In `APP_ENV=development`, a missing `SECRET_KEY` is replaced with a random secret for that process only.
+
+```bash
+export APP_ENV=development
+export SECRET_KEY="$(openssl rand -hex 32)"
+export INITIAL_ADMIN_USERNAME=admin
+export INITIAL_ADMIN_PASSWORD="$(openssl rand -base64 24)"
+export DATABASE_URL=mysql://novaledger@127.0.0.1:3306/novaledger
+export DATABASE_PASSWORD=your-mysql-password
+export CORS_ORIGINS=http://localhost:5173
+```
+
+Point `DATABASE_URL` and `DATABASE_PASSWORD` at MySQL, then run the two processes.
 
 ```bash
 cd backend
@@ -145,7 +157,7 @@ Interactive docs stay current at http://localhost:8000/docs. Every route below n
 | Permissions | `GET/PUT /v1/admin/permissions` |
 | Audit | `GET /v1/audit-logs` and `GET /v1/admin/audit-logs` |
 | Lots | `/api/batches`, `/api/products/{id}/batches`, `/api/outbound/{id}/allocate` |
-| Forecasts | `/v1/forecasts` and the same paths under `/api/forecast` |
+| Forecasts | `/v1/forecasts`. `runs`, `overview`, `products`, `run`, `alerts`, and `stockout-predictions` are also mounted under `/api/forecast` until 1 July 2026. `rolling-average`, `arima`, `compare`, `m5-evaluations`, and run results exist only under `/v1/forecasts`. |
 
 Product, inbound, and outbound imports accept case-insensitive headers, skip blank rows, and require UTF-8 CSV. A row that matches more than one product, supplier, or customer is rejected. If MySQL rolls the import back, the API returns 409 and nothing from that file is saved.
 
@@ -232,10 +244,20 @@ The full Kaggle files are optional and gitignored. Place them under `datasets/m5
 
 ## Upgrades and backups
 
-Startup applies numbered migrations and records them in `schema_migrations`. The current schema version is 11. Add a new migration in `backend/database.py`; do not edit one that existing databases have already applied. Keep the `mysql-data` volume when you pull a new image.
+Startup applies numbered migrations and records them in `schema_migrations`. The current schema version is 12. Add a new migration in `backend/database.py`; do not edit one that existing databases have already applied. MySQL commits DDL on its own, so each migration must be safe to run again. Keep the `mysql-data` volume when you pull a new image.
+
+Stock is one company total on `products.quantity` plus a balance per warehouse in `stock_balances`. A receipt or adjustment that names a warehouse changes both. Outbound for a product that is not batch-tracked can only leave the warehouse that holds the units. Forecast jobs stay on the request unless `FORECAST_ASYNC=1`, which Compose sets; the API then returns 202 and the run is finished by a worker thread in the same process.
 
 ```bash
-docker compose exec -T mysql sh -c 'exec mysqldump -unovaledger -p"$MYSQL_PASSWORD" novaledger' > novaledger-pre-upgrade.sql
+docker compose exec -T mysql sh -c 'exec mysqldump --single-transaction --no-tablespaces -unovaledger -p"$MYSQL_PASSWORD" novaledger' > novaledger-database.sql
+docker run --rm -v warehouse-management-system_warehouse-data:/data:ro -v "$PWD":/backup alpine \
+  tar -C /data -czf /backup/novaledger-uploads.tgz .
+```
+
+Keep both files. To restore, load the SQL into an empty database and extract the archive onto a new `warehouse-data` volume, then start Compose with the same `SECRET_KEY`. Rehearse that restore before you need it. `scripts/backup.sh` writes both pieces. Nothing deletes `audit_logs` newer than a year or forecast runs inside the newest 20.
+
+```bash
+docker compose exec -T mysql sh -c 'exec mysqldump --single-transaction --no-tablespaces -unovaledger -p"$MYSQL_PASSWORD" novaledger' > novaledger-pre-upgrade.sql
 ```
 
 Point every API process at the same `DATABASE_URL` and `DATABASE_PASSWORD`. Do not share one MySQL data volume across hosts. `APP_ENV=test` empties tables on startup, and the API refuses that mode unless the database name ends in `_test`.

@@ -185,7 +185,7 @@ function AppShell() {
         </aside>
 
         <main id="main" className="app-main">
-          <ErrorBoundary>
+          <ErrorBoundary key={location.pathname}>
             <Suspense fallback={<PageFallback />}>
               <div className="route-view" key={location.pathname}>
                 <Routes>

@@ -116,6 +116,9 @@ const ACTION_META = {
   DELETE:       { cls: "badge-danger",  label: "Deleted" },
   ARCHIVE:      { cls: "badge-warning", label: "Archived" },
   UNDO:         { cls: "badge-warning", label: "Undone" },
+  REVERSAL:     { cls: "badge-warning", label: "Reversal" },
+  TRANSFER:     { cls: "badge-info",    label: "Transfer" },
+  CYCLE_COUNT:  { cls: "badge-info",    label: "Cycle count" },
   BULK_IMPORT:  { cls: "badge-warning", label: "Bulk Import" },
   UPLOAD:       { cls: "badge-info",    label: "Upload" },
   LOGIN:        { cls: "badge-info",    label: "Login" },
@@ -145,6 +148,7 @@ export const MOVEMENT_ACTIONS = [
   "UPDATE",
   "DELETE",
   "ARCHIVE",
+  "REVERSAL",
 ];
 
 /* --------------------------------------------------------------- API errors */

@@ -1,15 +1,28 @@
-import { useEffect, useState } from "react";
-import { authFetch } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { authFetch, newIdempotencyKey } from "../api";
 import { useAuth } from "../AuthContext";
-import { useToast } from "../components/FeedbackProvider";
+import { useConfirm, useToast } from "../components/FeedbackProvider";
 import BalanceStrip from "../components/BalanceStrip";
 import LedgerList from "../components/LedgerList";
 import { formatQuantity, responseErrorMessage } from "../format";
 import PageHeader from "../components/PageHeader";
 
+async function loadList(path, setter) {
+  try {
+    const response = await authFetch(path);
+    const data = await response.json().catch(() => ({}));
+    setter(response.ok && Array.isArray(data.data) ? data.data : []);
+  } catch (error) {
+    if (error?.name !== "AbortError") setter([]);
+  }
+}
+
 export default function Stock() {
   const { can } = useAuth();
   const toast = useToast();
+  const confirm = useConfirm();
+  const [submitting, setSubmitting] = useState(false);
+  const submitLock = useRef(false);
   const [products, setProducts] = useState([]);
   const [selectedSku, setSelectedSku] = useState("");
   // Kept as a string so a partially typed value such as "-" survives editing.
@@ -18,11 +31,14 @@ export default function Stock() {
   const [recentMovements, setRecentMovements] = useState([]);
 
   const refreshData = () => {
-    authFetch(`/products?limit=500`).then(r => r.json()).then(d => setProducts(d.data)).catch(() => {});
-    authFetch(`/movements?limit=10`).then(r => r.json()).then(d => setRecentMovements(d.data)).catch(() => {});
+    loadList("/products?limit=500", setProducts);
+    loadList("/movements?limit=10", setRecentMovements);
   };
 
-  useEffect(() => { refreshData(); }, []);
+  useEffect(() => {
+    loadList("/products?limit=500", setProducts);
+    loadList("/movements?limit=10", setRecentMovements);
+  }, []);
 
   const selectedProduct = products.find(p => p.sku === selectedSku);
   const deltaNumber = Number(delta);
@@ -34,11 +50,16 @@ export default function Stock() {
   const endsLow = !goesNegative && projected <= threshold;
 
   const adjust = async () => {
-    if (!selectedSku || !deltaValid) return;
+    if (!selectedSku || !deltaValid || submitLock.current) return;
+    submitLock.current = true;
+    setSubmitting(true);
     try {
       const res = await authFetch(`/movements`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": newIdempotencyKey(),
+        },
         body: JSON.stringify({ sku: selectedSku, delta: deltaNumber, reason }),
       });
       const data = await res.json();
@@ -54,17 +75,34 @@ export default function Stock() {
       }
     } catch {
       toast.error("Could not reach the API.");
+    } finally {
+      submitLock.current = false;
+      setSubmitting(false);
     }
   };
 
   const undo = async () => {
-    const last = recentMovements[0];
-    if (!last) {
+    if (submitLock.current) return;
+    let latest = recentMovements[0];
+    try {
+      const response = await authFetch("/movements?limit=1");
+      const data = await response.json().catch(() => ({}));
+      latest = response.ok && Array.isArray(data.data) ? data.data[0] : latest;
+    } catch {
+      latest = recentMovements[0];
+    }
+    if (!latest) {
       toast.error("Nothing to undo.");
       return;
     }
+    const approved = await confirm({
+      title: "Undo movement",
+      message: `Reverse ${latest.sku || "this item"} ${latest.action_type} (${formatQuantity(latest.delta)})?`,
+    });
+    if (!approved) return;
+    submitLock.current = true;
     try {
-      const res = await authFetch(`/movements/${last.id}`, { method: "DELETE" });
+      const res = await authFetch("/movements/mine/undo", { method: "POST" });
       if (res.ok) {
         toast.success("Last movement undone.");
         refreshData();
@@ -74,6 +112,8 @@ export default function Stock() {
       }
     } catch {
       toast.error("Could not reach the API.");
+    } finally {
+      submitLock.current = false;
     }
   };
 
@@ -166,7 +206,7 @@ export default function Stock() {
               <button
                 className={`btn btn-sm ${deltaValid && deltaNumber < 0 ? "btn-danger-solid" : "btn-primary"}`}
                 onClick={adjust}
-                disabled={!selectedSku || !deltaValid}
+                disabled={submitting || !selectedSku || !deltaValid}
               >
                 {deltaValid && deltaNumber < 0 ? "Remove Stock" : "Receive Stock"}
               </button>

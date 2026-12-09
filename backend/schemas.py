@@ -18,6 +18,7 @@ class ProductCreate(BaseModel):
     tags: str = Field(default="", max_length=255)
     quantity: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=2)
     low_stock: Decimal = Field(default=Decimal("10"), ge=0, max_digits=12, decimal_places=2)
+    warehouse_id: Optional[int] = Field(default=None, gt=0)
 
 
 class ProductUpdate(BaseModel):
@@ -39,6 +40,7 @@ class MovementCreate(BaseModel):
     sku: str = Field(min_length=1, max_length=100)
     delta: Decimal = Field(max_digits=12, decimal_places=2)
     reason: str = Field(default="", max_length=TEXT_MAX_LENGTH)
+    warehouse_id: Optional[int] = Field(default=None, gt=0)
 
     @field_validator("delta")
     @classmethod
@@ -85,6 +87,7 @@ class InboundCreate(BaseModel):
 
     product_id: int
     supplier_id: int
+    warehouse_id: Optional[int] = Field(default=None, gt=0)
     quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
     invoice_ref: str = Field(default="", max_length=128)
     received_date: Optional[date] = None
@@ -186,6 +189,52 @@ class BatchAllocationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     method: Literal["AUTO", "FIFO", "FEFO"] = "AUTO"
+
+
+class StockTransferCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sku: str = Field(min_length=1, max_length=100)
+    quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    to_warehouse_id: int = Field(gt=0)
+    from_warehouse_id: Optional[int] = Field(default=None, gt=0)
+    reason: str = Field(default="", max_length=TEXT_MAX_LENGTH)
+
+
+class OrderLineCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    product_id: int = Field(gt=0)
+    quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+
+
+class PurchaseOrderCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    supplier_id: int = Field(gt=0)
+    warehouse_id: int = Field(gt=0)
+    reference: str = Field(default="", max_length=128)
+    notes: str = Field(default="", max_length=TEXT_MAX_LENGTH)
+    lines: list[OrderLineCreate] = Field(min_length=1, max_length=200)
+
+
+class SalesOrderCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    customer_id: int = Field(gt=0)
+    warehouse_id: int = Field(gt=0)
+    reference: str = Field(default="", max_length=128)
+    notes: str = Field(default="", max_length=TEXT_MAX_LENGTH)
+    lines: list[OrderLineCreate] = Field(min_length=1, max_length=200)
+
+
+class CycleCountCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    warehouse_id: int = Field(gt=0)
+    product_id: int = Field(gt=0)
+    counted_quantity: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    notes: str = Field(default="", max_length=TEXT_MAX_LENGTH)
 
 
 class WarehouseCreate(BaseModel):
