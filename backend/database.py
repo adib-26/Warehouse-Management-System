@@ -24,7 +24,7 @@ from config import (
 )
 
 BASE_SCHEMA_VERSION = 2
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 DATA_TABLES = (
     "forecast_evaluation_metrics",
@@ -1331,6 +1331,22 @@ def _migration_12_audit_hardening(cur):
     )
 
 
+def _migration_13_forecast_benchmark_metrics(cur):
+    """Keep RMSSE and the series' demand pattern with each benchmark row."""
+    _ensure_innodb(cur, "forecast_evaluation_metrics")
+    columns = {
+        "rmsse": "DECIMAL(20,4) NULL",
+        "rmsse_scale": "DECIMAL(24,4) NULL",
+        "demand_pattern": "VARCHAR(16) NULL",
+    }
+    for column_name, definition in columns.items():
+        if not _column_exists(cur, "forecast_evaluation_metrics", column_name):
+            # Names and definitions are migration-owned constants.
+            cur.execute(
+                f"ALTER TABLE forecast_evaluation_metrics ADD COLUMN `{column_name}` {definition}"
+            )
+
+
 SCHEMA_MIGRATIONS = {
     3: _migration_3_forecasting_schema,
     4: _migration_4_forecasting_hardening,
@@ -1342,6 +1358,7 @@ SCHEMA_MIGRATIONS = {
     10: _migration_10_batch_tracking_cutover,
     11: _migration_11_batch_traceability_indexes,
     12: _migration_12_audit_hardening,
+    13: _migration_13_forecast_benchmark_metrics,
 }
 
 

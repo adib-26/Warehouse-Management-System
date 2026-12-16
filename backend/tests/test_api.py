@@ -766,7 +766,7 @@ def test_model_comparison_saves_all_models_for_the_same_holdout(client):
     assert payload["run_id"]
     assert payload["sampled_series"] == 1
     assert payload["observations_scored"] == 14
-    assert payload["predictions_written"] == 56
+    assert payload["predictions_written"] == 84
     assert payload["arima_series_processed"] == 0
     assert payload["fallback_reasons"] == {"insufficient_nonzero_history": 1}
     assert payload["metrics"]["rolling_average_7d"] == {
@@ -783,12 +783,14 @@ def test_model_comparison_saves_all_models_for_the_same_holdout(client):
     )
     assert saved.status_code == 200, saved.text
     data = saved.json()["data"]
-    assert len(data) == 56
+    assert len(data) == 84
     assert {row["model_name"] for row in data} == {
         "7-day rolling average",
         "14-day rolling average",
         "30-day rolling average",
+        "Seasonal naive (weekly)",
         "ARIMA(1,1,1) fallback",
+        "LightGBM fallback",
     }
     assert {row["forecast_date"] for row in data} == {
         (start_date + timedelta(days=offset)).isoformat()

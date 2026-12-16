@@ -10,7 +10,7 @@ Use Python 3.11 and Node 24. Copy `.env.example` to `.env` for Docker, or export
 cd backend
 pip install -r requirements.txt -r requirements-dev.txt
 pytest -q
-ruff check config.py stock.py idempotency.py etag.py request_context.py totp.py metrics.py forecast_jobs.py attachment_lists.py routes/orders.py
+ruff check config.py stock.py idempotency.py etag.py request_context.py totp.py metrics.py forecast_jobs.py attachment_lists.py routes/orders.py demand_calendar.py forecast_evaluation.py lightgbm_forecasting.py m5_protocol.py ../scripts/benchmark_m5.py
 mypy --ignore-missing-imports --follow-imports=silent config.py stock.py etag.py totp.py request_context.py
 ```
 

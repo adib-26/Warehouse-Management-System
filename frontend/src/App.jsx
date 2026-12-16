@@ -22,6 +22,7 @@ const Users = React.lazy(() => import("./pages/Users"));
 const Permissions = React.lazy(() => import("./pages/Permissions"));
 const AuditLog = React.lazy(() => import("./pages/AuditLog"));
 const Forecasting = React.lazy(() => import("./pages/Forecasting"));
+const DemandDashboard = React.lazy(() => import("./pages/DemandDashboard"));
 
 function PageFallback() {
   return (
@@ -201,6 +202,7 @@ function AppShell() {
                   <Route path="/customers" element={<PermissionRoute module="customers"><Customers /></PermissionRoute>} />
                   <Route path="/activity" element={<PermissionRoute module="reports"><Activity /></PermissionRoute>} />
                   <Route path="/forecasts" element={<PermissionRoute module="reports"><Forecasting /></PermissionRoute>} />
+                  <Route path="/demand" element={<PermissionRoute module="reports"><DemandDashboard /></PermissionRoute>} />
                   <Route path="/users" element={<PermissionRoute module="admin"><Users /></PermissionRoute>} />
                   <Route path="/permissions" element={<PermissionRoute module="admin"><Permissions /></PermissionRoute>} />
                   <Route path="/audit" element={<PermissionRoute module="reports"><AuditLog /></PermissionRoute>} />

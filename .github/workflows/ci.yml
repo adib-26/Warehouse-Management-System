@@ -44,8 +44,8 @@ jobs:
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: pip check
       - run: python -m compileall -q .
-      - run: ruff check config.py stock.py idempotency.py etag.py request_context.py totp.py metrics.py forecast_jobs.py attachment_lists.py routes/orders.py
-      - run: ruff format --check config.py stock.py idempotency.py etag.py request_context.py totp.py metrics.py forecast_jobs.py attachment_lists.py routes/orders.py
+      - run: ruff check config.py stock.py idempotency.py etag.py request_context.py totp.py metrics.py forecast_jobs.py attachment_lists.py routes/orders.py demand_calendar.py forecast_evaluation.py lightgbm_forecasting.py m5_protocol.py ../scripts/benchmark_m5.py
+      - run: ruff format --check config.py stock.py idempotency.py etag.py request_context.py totp.py metrics.py forecast_jobs.py attachment_lists.py routes/orders.py demand_calendar.py forecast_evaluation.py lightgbm_forecasting.py m5_protocol.py ../scripts/benchmark_m5.py
       - run: mypy --ignore-missing-imports --follow-imports=silent config.py stock.py etag.py totp.py request_context.py
       - run: pytest -q --cov=. --cov-report=term-missing --cov-fail-under=40
       - name: M5 data pipeline tests

@@ -1,0 +1,3430 @@
+{
+  "generated_at": "2026-12-16T07:06:25+00:00",
+  "sales_file": "datasets/m5/sample/m5_sample_1000_daily_sales.csv.gz",
+  "environment": {
+    "python": "3.11.14",
+    "numpy": "2.4.6",
+    "lightgbm": "4.7.0",
+    "cpu_count": 8
+  },
+  "experiments": [
+    {
+      "protocol": {
+        "experiment": "development",
+        "label": "Development validation",
+        "source_file": "sales_train_validation.csv",
+        "training_days": 1885,
+        "test_days": 28,
+        "training_day_range": "d_1\u2013d_1885",
+        "test_day_range": "d_1886\u2013d_1913",
+        "training_start": "2011-01-29",
+        "training_end": "2016-03-27",
+        "test_start": "2016-03-28",
+        "test_end": "2016-04-24"
+      },
+      "series": 1000,
+      "observations": 28000,
+      "models": [
+        {
+          "key": "rolling_average_7d",
+          "label": "7-day rolling average"
+        },
+        {
+          "key": "rolling_average_14d",
+          "label": "14-day rolling average"
+        },
+        {
+          "key": "rolling_average_30d",
+          "label": "30-day rolling average"
+        },
+        {
+          "key": "seasonal_naive_7d",
+          "label": "Seasonal naive (weekly)"
+        },
+        {
+          "key": "arima_with_fallback",
+          "label": "ARIMA(1,1,1) + 7-day fallback"
+        },
+        {
+          "key": "lightgbm",
+          "label": "LightGBM (global, direct)"
+        }
+      ],
+      "metrics": {
+        "rolling_average_7d": {
+          "mae": 1.1225,
+          "rmse": 2.3156,
+          "wape_pct": 73.5597,
+          "bias": -0.069,
+          "mase": 1.9476,
+          "rmsse": 0.7838,
+          "evaluated_series": 1000,
+          "zero_demand_series": 70,
+          "mase_undefined_series": 0,
+          "rmsse_undefined_series": 0,
+          "observations": 28000,
+          "actual_demand_total": 42726.0
+        },
+        "rolling_average_14d": {
+          "mae": 1.1097,
+          "rmse": 2.3229,
+          "wape_pct": 72.7261,
+          "bias": -0.0597,
+          "mase": 1.8696,
+          "rmsse": 0.763,
+          "evaluated_series": 1000,
+          "zero_demand_series": 70,
+          "mase_undefined_series": 0,
+          "rmsse_undefined_series": 0,
+          "observations": 28000,
+          "actual_demand_total": 42726.0
+        },
+        "rolling_average_30d": {
+          "mae": 1.1287,
+          "rmse": 2.3246,
+          "wape_pct": 73.9678,
+          "bias": 0.005,
+          "mase": 1.8688,
+          "rmsse": 0.7601,
+          "evaluated_series": 1000,
+          "zero_demand_series": 70,
+          "mase_undefined_series": 0,
+          "rmsse_undefined_series": 0,
+          "observations": 28000,
+          "actual_demand_total": 42726.0
+        },
+        "seasonal_naive_7d": {
+          "mae": 1.2778,
+          "rmse": 2.8099,
+          "wape_pct": 83.7382,
+          "bias": -0.0689,
+          "mase": 2.0966,
+          "rmsse": 0.9765,
+          "evaluated_series": 1000,
+          "zero_demand_series": 70,
+          "mase_undefined_series": 0,
+          "rmsse_undefined_series": 0,
+          "observations": 28000,
+          "actual_demand_total": 42726.0
+        },
+        "arima_with_fallback": {
+          "mae": 1.1133,
+          "rmse": 2.3066,
+          "wape_pct": 72.9618,
+          "bias": -0.009,
+          "mase": 1.9346,
+          "rmsse": 0.7549,
+          "evaluated_series": 1000,
+          "zero_demand_series": 70,
+          "mase_undefined_series": 0,
+          "rmsse_undefined_series": 0,
+          "observations": 28000,
+          "actual_demand_total": 42726.0
+        },
+        "lightgbm": {
+          "mae": 1.0431,
+          "rmse": 2.1497,
+          "wape_pct": 68.3596,
+          "bias": -0.1143,
+          "mase": 1.7855,
+          "rmsse": 0.7376,
+          "evaluated_series": 1000,
+          "zero_demand_series": 70,
+          "mase_undefined_series": 0,
+          "rmsse_undefined_series": 0,
+          "observations": 28000,
+          "actual_demand_total": 42726.0
+        }
+      },
+      "analysis": {
+        "challenger": "lightgbm",
+        "baselines": [
+          "rolling_average_7d",
+          "rolling_average_14d",
+          "rolling_average_30d",
+          "seasonal_naive_7d",
+          "arima_with_fallback"
+        ],
+        "best_baseline": "rolling_average_14d",
+        "best_baseline_basis": "lowest pooled WAPE among the baselines",
+        "series": 1000,
+        "bootstrap": {
+          "replicates": 2000,
+          "seed": 20160522,
+          "unit": "series resampled with replacement"
+        },
+        "versus": {
+          "rolling_average_7d": {
+            "wape_pct": {
+              "challenger": 68.36,
+              "baseline": 73.56,
+              "difference_points": 5.2,
+              "relative_improvement_pct": 7.07,
+              "ci95": [
+                5.25,
+                8.82
+              ]
+            },
+            "rmsse": {
+              "challenger": 0.7376,
+              "baseline": 0.7838,
+              "relative_improvement_pct": 5.9,
+              "ci95": [
+                5.03,
+                6.77
+              ],
+              "series": 1000
+            },
+            "series_wins": 574,
+            "series_losses": 416,
+            "series_ties": 10,
+            "series_win_rate_pct": 58.0
+          },
+          "rolling_average_14d": {
+            "wape_pct": {
+              "challenger": 68.36,
+              "baseline": 72.73,
+              "difference_points": 4.37,
+              "relative_improvement_pct": 6.0,
+              "ci95": [
+                4.37,
+                7.75
+              ]
+            },
+            "rmsse": {
+              "challenger": 0.7376,
+              "baseline": 0.763,
+              "relative_improvement_pct": 3.33,
+              "ci95": [
+                2.74,
+                3.96
+              ],
+              "series": 1000
+            },
+            "series_wins": 572,
+            "series_losses": 420,
+            "series_ties": 8,
+            "series_win_rate_pct": 57.7
+          },
+          "rolling_average_30d": {
+            "wape_pct": {
+              "challenger": 68.36,
+              "baseline": 73.97,
+              "difference_points": 5.61,
+              "relative_improvement_pct": 7.58,
+              "ci95": [
+                5.64,
+                9.69
+              ]
+            },
+            "rmsse": {
+              "challenger": 0.7376,
+              "baseline": 0.7601,
+              "relative_improvement_pct": 2.96,
+              "ci95": [
+                2.31,
+                3.66
+              ],
+              "series": 1000
+            },
+            "series_wins": 611,
+            "series_losses": 378,
+            "series_ties": 11,
+            "series_win_rate_pct": 61.8
+          },
+          "seasonal_naive_7d": {
+            "wape_pct": {
+              "challenger": 68.36,
+              "baseline": 83.74,
+              "difference_points": 15.38,
+              "relative_improvement_pct": 18.37,
+              "ci95": [
+                16.04,
+                20.63
+              ]
+            },
+            "rmsse": {
+              "challenger": 0.7376,
+              "baseline": 0.9765,
+              "relative_improvement_pct": 24.47,
+              "ci95": [
+                22.89,
+                26.01
+              ],
+              "series": 1000
+            },
+            "series_wins": 619,
+            "series_losses": 373,
+            "series_ties": 8,
+            "series_win_rate_pct": 62.4
+          },
+          "arima_with_fallback": {
+            "wape_pct": {
+              "challenger": 68.36,
+              "baseline": 72.96,
+              "difference_points": 4.6,
+              "relative_improvement_pct": 6.31,
+              "ci95": [
+                4.7,
+                7.95
+              ]
+            },
+            "rmsse": {
+              "challenger": 0.7376,
+              "baseline": 0.7549,
+              "relative_improvement_pct": 2.29,
+              "ci95": [
+                1.76,
+                2.86
+              ],
+              "series": 1000
+            },
+            "series_wins": 637,
+            "series_losses": 352,
+            "series_ties": 11,
+            "series_win_rate_pct": 64.4
+          }
+        },
+        "horizon": {
+          "days_ahead": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28
+          ],
+          "models": {
+            "rolling_average_7d": {
+              "mae": [
+                0.9882,
+                1.0152,
+                1.0013,
+                1.0033,
+                1.0764,
+                1.2946,
+                1.4193,
+                1.1058,
+                1.0756,
+                1.0494,
+                1.0404,
+                1.1277,
+                1.252,
+                1.3066,
+                1.1352,
+                1.1458,
+                1.0459,
+                1.0387,
+                1.1595,
+                1.1867,
+                1.2255,
+                1.0694,
+                1.0458,
+                1.0724,
+                1.0334,
+                1.0811,
+                1.2346,
+                1.1992
+              ],
+              "rmse": [
+                1.7927,
+                1.9663,
+                2.3032,
+                2.031,
+                2.0952,
+                2.7588,
+                3.2381,
+                2.3889,
+                2.2303,
+                2.067,
+                2.0214,
+                2.1896,
+                2.6538,
+                2.6158,
+                2.3535,
+                2.4787,
+                1.9613,
+                2.1654,
+                2.3603,
+                2.5546,
+                2.4423,
+                2.0884,
+                2.0764,
+                2.2042,
+                1.9437,
+                2.1827,
+                2.8312,
+                2.2469
+              ],
+              "wape_pct": [
+                74.92,
+                81.48,
+                79.28,
+                83.4,
+                63.32,
+                67.08,
+                65.34,
+                75.07,
+                75.43,
+                70.77,
+                77.99,
+                77.61,
+                62.79,
+                64.75,
+                73.62,
+                80.13,
+                84.15,
+                78.39,
+                77.66,
+                65.78,
+                65.26,
+                80.29,
+                81.77,
+                93.91,
+                80.54,
+                78.62,
+                70.63,
+                65.24
+              ]
+            },
+            "rolling_average_14d": {
+              "mae": [
+                0.9565,
+                0.9936,
+                0.9737,
+                1.0077,
+                1.0771,
+                1.3054,
+                1.4123,
+                1.0792,
+                1.0711,
+                1.0519,
+                1.0183,
+                1.0922,
+                1.2557,
+                1.3258,
+                1.1347,
+                1.1073,
+                1.0408,
+                0.9928,
+                1.1109,
+                1.1823,
+                1.233,
+                1.0273,
+                1.0186,
+                1.0623,
+                1.0319,
+                1.0722,
+                1.2336,
+                1.2049
+              ],
+              "rmse": [
+                1.7662,
+                1.9221,
+                2.1699,
+                2.1518,
+                2.1883,
+                2.8127,
+                3.2375,
+                2.2967,
+                2.1656,
+                2.0796,
+                2.0098,
+                2.1454,
+                2.6642,
+                2.7479,
+                2.3995,
+                2.4989,
+                1.9585,
+                2.1649,
+                2.3219,
+                2.5893,
+                2.4889,
+                2.0761,
+                2.0639,
+                2.1829,
+                1.929,
+                2.2298,
+                2.7778,
+                2.3688
+              ],
+              "wape_pct": [
+                72.51,
+                79.74,
+                77.1,
+                83.77,
+                63.36,
+                67.64,
+                65.02,
+                73.26,
+                75.11,
+                70.93,
+                76.33,
+                75.17,
+                62.98,
+                65.7,
+                73.58,
+                77.43,
+                83.73,
+                74.93,
+                74.4,
+                65.54,
+                65.66,
+                77.12,
+                79.64,
+                93.02,
+                80.43,
+                77.98,
+                70.57,
+                65.55
+              ]
+            },
+            "rolling_average_30d": {
+              "mae": [
+                1.0061,
+                1.0318,
+                1.0085,
+                1.0354,
+                1.0941,
+                1.317,
+                1.4194,
+                1.1369,
+                1.0567,
+                1.0738,
+                1.0604,
+                1.0921,
+                1.2655,
+                1.3122,
+                1.1729,
+                1.1408,
+                1.0847,
+                1.0051,
+                1.1216,
+                1.168,
+                1.2442,
+                1.0563,
+                1.0323,
+                1.0942,
+                1.0506,
+                1.08,
+                1.2363,
+                1.2065
+              ],
+              "rmse": [
+                1.8702,
+                1.9445,
+                2.1272,
+                2.1512,
+                2.1417,
+                2.7665,
+                3.261,
+                2.4624,
+                2.1376,
+                2.0713,
+                2.0142,
+                2.0949,
+                2.6762,
+                2.7499,
+                2.4247,
+                2.533,
+                2.02,
+                2.1253,
+                2.2758,
+                2.5498,
+                2.4824,
+                2.088,
+                2.0299,
+                2.1973,
+                1.9405,
+                2.227,
+                2.736,
+                2.3764
+              ],
+              "wape_pct": [
+                76.28,
+                82.81,
+                79.85,
+                86.07,
+                64.36,
+                68.24,
+                65.35,
+                77.18,
+                74.1,
+                72.41,
+                79.49,
+                75.16,
+                63.46,
+                65.03,
+                76.07,
+                79.78,
+                87.26,
+                75.85,
+                75.12,
+                64.75,
+                66.25,
+                79.3,
+                80.71,
+                95.82,
+                81.88,
+                78.55,
+                70.72,
+                65.64
+              ]
+            },
+            "seasonal_naive_7d": {
+              "mae": [
+                1.148,
+                1.072,
+                1.157,
+                1.114,
+                1.365,
+                1.491,
+                1.553,
+                1.282,
+                1.148,
+                1.185,
+                1.133,
+                1.288,
+                1.515,
+                1.511,
+                1.251,
+                1.166,
+                1.139,
+                1.146,
+                1.288,
+                1.491,
+                1.429,
+                1.207,
+                1.117,
+                1.114,
+                1.052,
+                1.332,
+                1.629,
+                1.455
+              ],
+              "rmse": [
+                2.3601,
+                2.1499,
+                2.6369,
+                2.3715,
+                2.7873,
+                3.234,
+                3.2862,
+                3.0578,
+                2.6264,
+                2.3556,
+                2.3046,
+                2.7814,
+                3.4576,
+                3.4268,
+                2.4578,
+                2.8302,
+                2.2766,
+                2.5231,
+                2.7734,
+                3.3522,
+                3.266,
+                2.4858,
+                2.3805,
+                2.349,
+                2.1813,
+                3.0097,
+                3.7914,
+                3.1609
+              ],
+              "wape_pct": [
+                87.04,
+                86.04,
+                91.61,
+                92.6,
+                80.29,
+                77.25,
+                71.5,
+                87.03,
+                80.5,
+                79.91,
+                84.93,
+                88.64,
+                75.98,
+                74.88,
+                81.13,
+                81.54,
+                91.63,
+                86.49,
+                86.27,
+                82.65,
+                76.09,
+                90.62,
+                87.33,
+                97.55,
+                82.0,
+                96.87,
+                93.19,
+                79.16
+              ]
+            },
+            "arima_with_fallback": {
+              "mae": [
+                0.9952,
+                0.999,
+                0.9888,
+                1.0141,
+                1.0706,
+                1.2825,
+                1.3873,
+                1.0981,
+                1.0633,
+                1.0566,
+                1.0391,
+                1.1045,
+                1.2355,
+                1.2961,
+                1.1366,
+                1.137,
+                1.0468,
+                1.0139,
+                1.1264,
+                1.1661,
+                1.223,
+                1.038,
+                1.0313,
+                1.0926,
+                1.0579,
+                1.0701,
+                1.2181,
+                1.1852
+              ],
+              "rmse": [
+                1.8676,
+                1.9325,
+                2.2141,
+                2.1173,
+                2.0973,
+                2.6827,
+                3.1372,
+                2.3825,
+                2.2042,
+                2.034,
+                2.0067,
+                2.1924,
+                2.5653,
+                2.6125,
+                2.3548,
+                2.5649,
+                1.9257,
+                2.1763,
+                2.3144,
+                2.5266,
+                2.4261,
+                2.0805,
+                2.13,
+                2.2345,
+                1.9936,
+                2.2781,
+                2.7236,
+                2.3191
+              ],
+              "wape_pct": [
+                75.45,
+                80.17,
+                78.29,
+                84.3,
+                62.97,
+                66.45,
+                63.87,
+                74.55,
+                74.57,
+                71.25,
+                77.89,
+                76.02,
+                61.96,
+                64.23,
+                73.71,
+                79.51,
+                84.21,
+                76.52,
+                75.45,
+                64.64,
+                65.12,
+                77.93,
+                80.63,
+                95.68,
+                82.46,
+                77.83,
+                69.68,
+                64.48
+              ]
+            },
+            "lightgbm": {
+              "mae": [
+                0.9133,
+                0.865,
+                0.8757,
+                0.8866,
+                1.0403,
+                1.2534,
+                1.3714,
+                1.0792,
+                1.0033,
+                0.9873,
+                0.9728,
+                1.0446,
+                1.1652,
+                1.2649,
+                1.1173,
+                1.0429,
+                0.9316,
+                0.9151,
+                1.0627,
+                1.1572,
+                1.1927,
+                0.9525,
+                0.9134,
+                0.9151,
+                0.9188,
+                0.992,
+                1.2013,
+                1.1718
+              ],
+              "rmse": [
+                1.775,
+                1.7237,
+                2.02,
+                1.8372,
+                1.971,
+                2.5022,
+                3.0375,
+                2.5676,
+                2.1474,
+                1.859,
+                1.76,
+                1.9691,
+                2.3727,
+                2.539,
+                2.4243,
+                2.4702,
+                1.7416,
+                1.9449,
+                2.0522,
+                2.3733,
+                2.2489,
+                1.8645,
+                1.7257,
+                1.7044,
+                1.812,
+                2.0019,
+                2.697,
+                2.2609
+              ],
+              "wape_pct": [
+                69.24,
+                69.42,
+                69.33,
+                73.7,
+                61.2,
+                64.94,
+                63.14,
+                73.27,
+                70.36,
+                66.57,
+                72.93,
+                71.89,
+                58.43,
+                62.68,
+                72.46,
+                72.93,
+                74.95,
+                69.07,
+                71.18,
+                64.14,
+                63.51,
+                71.51,
+                71.41,
+                80.13,
+                71.61,
+                72.14,
+                68.73,
+                63.75
+              ]
+            }
+          }
+        },
+        "daily_totals": {
+          "dates": [
+            "2016-03-28",
+            "2016-03-29",
+            "2016-03-30",
+            "2016-03-31",
+            "2016-04-01",
+            "2016-04-02",
+            "2016-04-03",
+            "2016-04-04",
+            "2016-04-05",
+            "2016-04-06",
+            "2016-04-07",
+            "2016-04-08",
+            "2016-04-09",
+            "2016-04-10",
+            "2016-04-11",
+            "2016-04-12",
+            "2016-04-13",
+            "2016-04-14",
+            "2016-04-15",
+            "2016-04-16",
+            "2016-04-17",
+            "2016-04-18",
+            "2016-04-19",
+            "2016-04-20",
+            "2016-04-21",
+            "2016-04-22",
+            "2016-04-23",
+            "2016-04-24"
+          ],
+          "actual": [
+            1319.0,
+            1246.0,
+            1263.0,
+            1203.0,
+            1700.0,
+            1930.0,
+            2172.0,
+            1473.0,
+            1426.0,
+            1483.0,
+            1334.0,
+            1453.0,
+            1994.0,
+            2018.0,
+            1542.0,
+            1430.0,
+            1243.0,
+            1325.0,
+            1493.0,
+            1804.0,
+            1878.0,
+            1332.0,
+            1279.0,
+            1142.0,
+            1283.0,
+            1375.0,
+            1748.0,
+            1838.0
+          ],
+          "models": {
+            "rolling_average_7d": [
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91,
+              1456.91
+            ],
+            "rolling_average_14d": [
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25,
+              1466.25
+            ],
+            "rolling_average_30d": [
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91,
+              1530.91
+            ],
+            "seasonal_naive_7d": [
+              1369.0,
+              1232.0,
+              1212.0,
+              1209.0,
+              1579.0,
+              1851.0,
+              1747.0,
+              1369.0,
+              1232.0,
+              1212.0,
+              1209.0,
+              1579.0,
+              1851.0,
+              1747.0,
+              1369.0,
+              1232.0,
+              1212.0,
+              1209.0,
+              1579.0,
+              1851.0,
+              1747.0,
+              1369.0,
+              1232.0,
+              1212.0,
+              1209.0,
+              1579.0,
+              1851.0,
+              1747.0
+            ],
+            "arima_with_fallback": [
+              1556.71,
+              1527.24,
+              1518.69,
+              1515.96,
+              1515.18,
+              1514.91,
+              1514.85,
+              1514.83,
+              1514.83,
+              1514.84,
+              1514.84,
+              1514.85,
+              1514.85,
+              1514.85,
+              1514.85,
+              1514.85,
+              1514.85,
+              1514.85,
+              1514.85,
+              1514.85,
+              1514.85,
+              1514.85,
+              1514.85,
+              1514.85,
+              1514.85,
+              1514.85,
+              1514.85,
+              1514.85
+            ],
+            "lightgbm": [
+              1223.2,
+              1106.76,
+              1085.7,
+              1117.74,
+              1484.96,
+              1806.57,
+              1927.83,
+              1371.84,
+              1357.31,
+              1337.05,
+              1298.72,
+              1474.48,
+              1767.06,
+              1743.97,
+              1373.43,
+              1278.1,
+              1236.91,
+              1266.53,
+              1469.11,
+              1674.4,
+              1732.55,
+              1287.16,
+              1169.34,
+              1145.66,
+              1172.0,
+              1326.37,
+              1623.88,
+              1666.91
+            ]
+          }
+        },
+        "segments": [
+          {
+            "pattern": "smooth",
+            "series": 93,
+            "actual_demand_total": 14818.0,
+            "models": {
+              "rolling_average_7d": {
+                "wape_pct": 48.46,
+                "mae": 2.7577
+              },
+              "rolling_average_14d": {
+                "wape_pct": 47.82,
+                "mae": 2.7211
+              },
+              "rolling_average_30d": {
+                "wape_pct": 47.62,
+                "mae": 2.71
+              },
+              "seasonal_naive_7d": {
+                "wape_pct": 57.21,
+                "mae": 3.2558
+              },
+              "arima_with_fallback": {
+                "wape_pct": 47.61,
+                "mae": 2.7094
+              },
+              "lightgbm": {
+                "wape_pct": 44.06,
+                "mae": 2.5072
+              }
+            }
+          },
+          {
+            "pattern": "erratic",
+            "series": 32,
+            "actual_demand_total": 5104.0,
+            "models": {
+              "rolling_average_7d": {
+                "wape_pct": 69.88,
+                "mae": 3.9808
+              },
+              "rolling_average_14d": {
+                "wape_pct": 68.72,
+                "mae": 3.9146
+              },
+              "rolling_average_30d": {
+                "wape_pct": 69.37,
+                "mae": 3.9515
+              },
+              "seasonal_naive_7d": {
+                "wape_pct": 82.41,
+                "mae": 4.6942
+              },
+              "arima_with_fallback": {
+                "wape_pct": 69.69,
+                "mae": 3.9699
+              },
+              "lightgbm": {
+                "wape_pct": 62.2,
+                "mae": 3.543
+              }
+            }
+          },
+          {
+            "pattern": "intermittent",
+            "series": 768,
+            "actual_demand_total": 18264.0,
+            "models": {
+              "rolling_average_7d": {
+                "wape_pct": 88.21,
+                "mae": 0.7492
+              },
+              "rolling_average_14d": {
+                "wape_pct": 86.67,
+                "mae": 0.7361
+              },
+              "rolling_average_30d": {
+                "wape_pct": 89.28,
+                "mae": 0.7583
+              },
+              "seasonal_naive_7d": {
+                "wape_pct": 97.56,
+                "mae": 0.8286
+              },
+              "arima_with_fallback": {
+                "wape_pct": 87.93,
+                "mae": 0.7468
+              },
+              "lightgbm": {
+                "wape_pct": 83.84,
+                "mae": 0.7121
+              }
+            }
+          },
+          {
+            "pattern": "lumpy",
+            "series": 106,
+            "actual_demand_total": 4528.0,
+            "models": {
+              "rolling_average_7d": {
+                "wape_pct": 100.66,
+                "mae": 1.5357
+              },
+              "rolling_average_14d": {
+                "wape_pct": 102.44,
+                "mae": 1.5628
+              },
+              "rolling_average_30d": {
+                "wape_pct": 103.55,
+                "mae": 1.5797
+              },
+              "seasonal_naive_7d": {
+                "wape_pct": 116.25,
+                "mae": 1.7736
+              },
+              "arima_with_fallback": {
+                "wape_pct": 99.17,
+                "mae": 1.513
+              },
+              "lightgbm": {
+                "wape_pct": 92.31,
+                "mae": 1.4082
+              }
+            }
+          },
+          {
+            "pattern": "no_demand",
+            "series": 1,
+            "actual_demand_total": 12.0,
+            "models": {
+              "rolling_average_7d": {
+                "wape_pct": 100.0,
+                "mae": 0.4286
+              },
+              "rolling_average_14d": {
+                "wape_pct": 100.0,
+                "mae": 0.4286
+              },
+              "rolling_average_30d": {
+                "wape_pct": 100.0,
+                "mae": 0.4286
+              },
+              "seasonal_naive_7d": {
+                "wape_pct": 100.0,
+                "mae": 0.4286
+              },
+              "arima_with_fallback": {
+                "wape_pct": 100.0,
+                "mae": 0.4286
+              },
+              "lightgbm": {
+                "wape_pct": 100.08,
+                "mae": 0.4289
+              }
+            }
+          }
+        ],
+        "highlights": {
+          "baseline": "rolling_average_14d",
+          "gains": [
+            {
+              "item_id": "FOODS_3_454",
+              "store_id": "WI_2",
+              "pattern": "lumpy",
+              "actual_demand_total": 285.0,
+              "challenger_mae": 13.5036,
+              "baseline_mae": 21.25,
+              "absolute_error_saved": 216.9
+            },
+            {
+              "item_id": "HOUSEHOLD_1_334",
+              "store_id": "TX_2",
+              "pattern": "erratic",
+              "actual_demand_total": 415.0,
+              "challenger_mae": 11.3339,
+              "baseline_mae": 14.6493,
+              "absolute_error_saved": 92.83
+            },
+            {
+              "item_id": "FOODS_3_516",
+              "store_id": "CA_3",
+              "pattern": "erratic",
+              "actual_demand_total": 300.0,
+              "challenger_mae": 3.6957,
+              "baseline_mae": 6.7857,
+              "absolute_error_saved": 86.52
+            },
+            {
+              "item_id": "FOODS_3_362",
+              "store_id": "TX_2",
+              "pattern": "intermittent",
+              "actual_demand_total": 331.0,
+              "challenger_mae": 2.7796,
+              "baseline_mae": 4.7729,
+              "absolute_error_saved": 55.81
+            },
+            {
+              "item_id": "FOODS_3_516",
+              "store_id": "WI_2",
+              "pattern": "smooth",
+              "actual_demand_total": 470.0,
+              "challenger_mae": 3.8918,
+              "baseline_mae": 5.7807,
+              "absolute_error_saved": 52.89
+            }
+          ],
+          "losses": [
+            {
+              "item_id": "HOUSEHOLD_1_430",
+              "store_id": "CA_3",
+              "pattern": "smooth",
+              "actual_demand_total": 66.0,
+              "challenger_mae": 6.1368,
+              "baseline_mae": 3.8929,
+              "absolute_error_saved": -62.83
+            },
+            {
+              "item_id": "FOODS_3_577",
+              "store_id": "WI_2",
+              "pattern": "lumpy",
+              "actual_demand_total": 21.0,
+              "challenger_mae": 1.6471,
+              "baseline_mae": 0.9343,
+              "absolute_error_saved": -19.96
+            },
+            {
+              "item_id": "FOODS_3_362",
+              "store_id": "WI_3",
+              "pattern": "intermittent",
+              "actual_demand_total": 268.0,
+              "challenger_mae": 5.5589,
+              "baseline_mae": 4.8571,
+              "absolute_error_saved": -19.65
+            },
+            {
+              "item_id": "FOODS_3_454",
+              "store_id": "TX_3",
+              "pattern": "lumpy",
+              "actual_demand_total": 4.0,
+              "challenger_mae": 0.8561,
+              "baseline_mae": 0.1979,
+              "absolute_error_saved": -18.43
+            },
+            {
+              "item_id": "FOODS_3_362",
+              "store_id": "WI_2",
+              "pattern": "intermittent",
+              "actual_demand_total": 512.0,
+              "challenger_mae": 5.2007,
+              "baseline_mae": 4.7043,
+              "absolute_error_saved": -13.9
+            }
+          ]
+        }
+      },
+      "arima": {
+        "candidates": 999,
+        "attempted": 999,
+        "fitted": 998,
+        "fallback_reasons": {
+          "convergence_warning": 1,
+          "insufficient_nonzero_history": 1
+        }
+      },
+      "lightgbm": {
+        "used_fallback": false,
+        "fallback_reason": null,
+        "model": "LightGBM",
+        "library_version": "4.7.0",
+        "strategy": "global model, direct multi-horizon",
+        "series": 1000,
+        "series_with_sales": 1000,
+        "history_days": 1500,
+        "history_start": "2012-02-18",
+        "history_end": "2016-03-27",
+        "aggregates": [
+          "all",
+          "location",
+          "item",
+          "department_location"
+        ],
+        "invalid_history_values": 0,
+        "num_threads": 4,
+        "origins": 53,
+        "origin_stride_days": 28,
+        "training_rows": 1266832,
+        "boosting_rounds": 1500,
+        "first_origin": "2012-03-04",
+        "trees": 1500,
+        "features": [
+          "last_day",
+          "mean_7",
+          "mean_14",
+          "mean_28",
+          "mean_56",
+          "mean_112",
+          "mean_364",
+          "std_28",
+          "zero_share_28",
+          "days_since_sale",
+          "days_since_first_sale",
+          "trend_28_112",
+          "year_over_year_28",
+          "same_weekday_last",
+          "same_weekday_mean_4",
+          "same_weekday_mean_8",
+          "weekday_index",
+          "year_ago",
+          "year_ago_mean_7",
+          "year_ago_shape",
+          "all_trend_7_28",
+          "all_trend_28_112",
+          "all_weekday_index",
+          "all_year_ago_shape",
+          "location_trend_7_28",
+          "location_trend_28_112",
+          "location_weekday_index",
+          "location_year_ago_shape",
+          "item_trend_7_28",
+          "item_trend_28_112",
+          "item_weekday_index",
+          "item_year_ago_shape",
+          "department_location_trend_7_28",
+          "department_location_trend_28_112",
+          "department_location_weekday_index",
+          "department_location_year_ago_shape",
+          "days_ahead",
+          "weekday",
+          "day_of_month",
+          "month",
+          "day_of_year",
+          "holiday",
+          "days_to_holiday",
+          "days_after_holiday",
+          "snap",
+          "item",
+          "location",
+          "category",
+          "subcategory",
+          "region"
+        ],
+        "categorical_features": [
+          "item",
+          "location",
+          "category",
+          "subcategory",
+          "region"
+        ],
+        "feature_importance": [
+          {
+            "feature": "mean_28",
+            "label": "28-day mean demand",
+            "gain_pct": 38.21
+          },
+          {
+            "feature": "mean_14",
+            "label": "14-day mean demand",
+            "gain_pct": 27.07
+          },
+          {
+            "feature": "item",
+            "label": "Item",
+            "gain_pct": 5.56
+          },
+          {
+            "feature": "mean_364",
+            "label": "364-day mean demand",
+            "gain_pct": 5.5
+          },
+          {
+            "feature": "mean_112",
+            "label": "112-day mean demand",
+            "gain_pct": 4.11
+          },
+          {
+            "feature": "mean_7",
+            "label": "7-day mean demand",
+            "gain_pct": 2.17
+          },
+          {
+            "feature": "mean_56",
+            "label": "56-day mean demand",
+            "gain_pct": 2.08
+          },
+          {
+            "feature": "days_since_sale",
+            "label": "Days since the last sale",
+            "gain_pct": 1.31
+          },
+          {
+            "feature": "item_trend_7_28",
+            "label": "Item, all stores: 7-day vs 28-day level",
+            "gain_pct": 1.14
+          },
+          {
+            "feature": "same_weekday_mean_8",
+            "label": "Same-weekday mean, 8 weeks",
+            "gain_pct": 0.91
+          },
+          {
+            "feature": "item_trend_28_112",
+            "label": "Item, all stores: 28-day vs 112-day level",
+            "gain_pct": 0.88
+          },
+          {
+            "feature": "std_28",
+            "label": "28-day demand volatility",
+            "gain_pct": 0.8
+          },
+          {
+            "feature": "location",
+            "label": "Store or warehouse",
+            "gain_pct": 0.63
+          },
+          {
+            "feature": "days_ahead",
+            "label": "Days ahead",
+            "gain_pct": 0.62
+          },
+          {
+            "feature": "day_of_year",
+            "label": "Day of year",
+            "gain_pct": 0.58
+          },
+          {
+            "feature": "all_weekday_index",
+            "label": "All series: weekday index",
+            "gain_pct": 0.5
+          },
+          {
+            "feature": "days_since_first_sale",
+            "label": "Days since the first sale",
+            "gain_pct": 0.46
+          },
+          {
+            "feature": "trend_28_112",
+            "label": "28-day vs 112-day level",
+            "gain_pct": 0.42
+          },
+          {
+            "feature": "all_trend_7_28",
+            "label": "All series: 7-day vs 28-day level",
+            "gain_pct": 0.42
+          },
+          {
+            "feature": "item_year_ago_shape",
+            "label": "Item, all stores: seasonal shape a year earlier",
+            "gain_pct": 0.42
+          },
+          {
+            "feature": "all_trend_28_112",
+            "label": "All series: 28-day vs 112-day level",
+            "gain_pct": 0.34
+          },
+          {
+            "feature": "year_over_year_28",
+            "label": "28-day level vs a year earlier",
+            "gain_pct": 0.33
+          },
+          {
+            "feature": "all_year_ago_shape",
+            "label": "All series: seasonal shape a year earlier",
+            "gain_pct": 0.33
+          },
+          {
+            "feature": "item_weekday_index",
+            "label": "Item, all stores: weekday index",
+            "gain_pct": 0.32
+          },
+          {
+            "feature": "year_ago_mean_7",
+            "label": "Week around the date a year earlier",
+            "gain_pct": 0.3
+          },
+          {
+            "feature": "department_location_trend_7_28",
+            "label": "Department in store: 7-day vs 28-day level",
+            "gain_pct": 0.3
+          },
+          {
+            "feature": "department_location_trend_28_112",
+            "label": "Department in store: 28-day vs 112-day level",
+            "gain_pct": 0.28
+          },
+          {
+            "feature": "department_location_year_ago_shape",
+            "label": "Department in store: seasonal shape a year earlier",
+            "gain_pct": 0.28
+          },
+          {
+            "feature": "day_of_month",
+            "label": "Day of month",
+            "gain_pct": 0.28
+          },
+          {
+            "feature": "location_weekday_index",
+            "label": "Store: weekday index",
+            "gain_pct": 0.27
+          },
+          {
+            "feature": "location_trend_28_112",
+            "label": "Store: 28-day vs 112-day level",
+            "gain_pct": 0.25
+          },
+          {
+            "feature": "location_trend_7_28",
+            "label": "Store: 7-day vs 28-day level",
+            "gain_pct": 0.24
+          },
+          {
+            "feature": "location_year_ago_shape",
+            "label": "Store: seasonal shape a year earlier",
+            "gain_pct": 0.24
+          },
+          {
+            "feature": "days_after_holiday",
+            "label": "Days since the last holiday",
+            "gain_pct": 0.23
+          },
+          {
+            "feature": "weekday_index",
+            "label": "Weekday index, this series",
+            "gain_pct": 0.22
+          },
+          {
+            "feature": "same_weekday_mean_4",
+            "label": "Same-weekday mean, 4 weeks",
+            "gain_pct": 0.21
+          },
+          {
+            "feature": "weekday",
+            "label": "Target weekday",
+            "gain_pct": 0.21
+          },
+          {
+            "feature": "zero_share_28",
+            "label": "Share of zero days, last 28",
+            "gain_pct": 0.2
+          },
+          {
+            "feature": "year_ago_shape",
+            "label": "Seasonal shape a year earlier",
+            "gain_pct": 0.2
+          },
+          {
+            "feature": "holiday",
+            "label": "Holiday",
+            "gain_pct": 0.2
+          },
+          {
+            "feature": "days_to_holiday",
+            "label": "Days to the next holiday",
+            "gain_pct": 0.2
+          },
+          {
+            "feature": "department_location_weekday_index",
+            "label": "Department in store: weekday index",
+            "gain_pct": 0.16
+          },
+          {
+            "feature": "last_day",
+            "label": "Demand on the cutoff day",
+            "gain_pct": 0.12
+          },
+          {
+            "feature": "snap",
+            "label": "SNAP benefit day",
+            "gain_pct": 0.12
+          },
+          {
+            "feature": "month",
+            "label": "Month",
+            "gain_pct": 0.1
+          },
+          {
+            "feature": "year_ago",
+            "label": "Demand a year earlier",
+            "gain_pct": 0.07
+          },
+          {
+            "feature": "subcategory",
+            "label": "Department",
+            "gain_pct": 0.07
+          },
+          {
+            "feature": "category",
+            "label": "Category",
+            "gain_pct": 0.06
+          },
+          {
+            "feature": "same_weekday_last",
+            "label": "Last same-weekday demand",
+            "gain_pct": 0.04
+          },
+          {
+            "feature": "region",
+            "label": "State",
+            "gain_pct": 0.04
+          }
+        ],
+        "zero_history_series": 0,
+        "params": {
+          "objective": "tweedie",
+          "tweedie_variance_power": 1.4,
+          "learning_rate": 0.05,
+          "num_leaves": 63,
+          "min_data_in_leaf": 100,
+          "feature_fraction": 0.8,
+          "bagging_fraction": 0.8,
+          "lambda_l2": 1.0
+        },
+        "training_seconds": 50.64
+      },
+      "timings": {
+        "arima_seconds": 18.0,
+        "lightgbm_seconds": 50.7
+      }
+    },
+    {
+      "protocol": {
+        "experiment": "final",
+        "label": "Final validation",
+        "source_file": "sales_train_evaluation.csv",
+        "training_days": 1913,
+        "test_days": 28,
+        "training_day_range": "d_1\u2013d_1913",
+        "test_day_range": "d_1914\u2013d_1941",
+        "training_start": "2011-01-29",
+        "training_end": "2016-04-24",
+        "test_start": "2016-04-25",
+        "test_end": "2016-05-22"
+      },
+      "series": 1000,
+      "observations": 28000,
+      "models": [
+        {
+          "key": "rolling_average_7d",
+          "label": "7-day rolling average"
+        },
+        {
+          "key": "rolling_average_14d",
+          "label": "14-day rolling average"
+        },
+        {
+          "key": "rolling_average_30d",
+          "label": "30-day rolling average"
+        },
+        {
+          "key": "seasonal_naive_7d",
+          "label": "Seasonal naive (weekly)"
+        },
+        {
+          "key": "arima_with_fallback",
+          "label": "ARIMA(1,1,1) + 7-day fallback"
+        },
+        {
+          "key": "lightgbm",
+          "label": "LightGBM (global, direct)"
+        }
+      ],
+      "metrics": {
+        "rolling_average_7d": {
+          "mae": 1.1289,
+          "rmse": 2.4469,
+          "wape_pct": 77.7431,
+          "bias": -0.0239,
+          "mase": 1.6448,
+          "rmsse": 0.7768,
+          "evaluated_series": 1000,
+          "zero_demand_series": 28,
+          "mase_undefined_series": 0,
+          "rmsse_undefined_series": 0,
+          "observations": 28000,
+          "actual_demand_total": 40657.0
+        },
+        "rolling_average_14d": {
+          "mae": 1.1376,
+          "rmse": 2.522,
+          "wape_pct": 78.3427,
+          "bias": 0.0272,
+          "mase": 1.6285,
+          "rmsse": 0.7608,
+          "evaluated_series": 1000,
+          "zero_demand_series": 28,
+          "mase_undefined_series": 0,
+          "rmsse_undefined_series": 0,
+          "observations": 28000,
+          "actual_demand_total": 40657.0
+        },
+        "rolling_average_30d": {
+          "mae": 1.1457,
+          "rmse": 2.5519,
+          "wape_pct": 78.906,
+          "bias": 0.092,
+          "mase": 1.6283,
+          "rmsse": 0.7513,
+          "evaluated_series": 1000,
+          "zero_demand_series": 28,
+          "mase_undefined_series": 0,
+          "rmsse_undefined_series": 0,
+          "observations": 28000,
+          "actual_demand_total": 40657.0
+        },
+        "seasonal_naive_7d": {
+          "mae": 1.3081,
+          "rmse": 2.8967,
+          "wape_pct": 90.0878,
+          "bias": -0.0239,
+          "mase": 1.8527,
+          "rmsse": 0.9809,
+          "evaluated_series": 1000,
+          "zero_demand_series": 28,
+          "mase_undefined_series": 0,
+          "rmsse_undefined_series": 0,
+          "observations": 28000,
+          "actual_demand_total": 40657.0
+        },
+        "arima_with_fallback": {
+          "mae": 1.128,
+          "rmse": 2.4445,
+          "wape_pct": 77.6872,
+          "bias": 0.0708,
+          "mase": 1.6117,
+          "rmsse": 0.7471,
+          "evaluated_series": 1000,
+          "zero_demand_series": 28,
+          "mase_undefined_series": 0,
+          "rmsse_undefined_series": 0,
+          "observations": 28000,
+          "actual_demand_total": 40657.0
+        },
+        "lightgbm": {
+          "mae": 1.0813,
+          "rmse": 2.3412,
+          "wape_pct": 74.4671,
+          "bias": -0.0182,
+          "mase": 1.5792,
+          "rmsse": 0.734,
+          "evaluated_series": 1000,
+          "zero_demand_series": 28,
+          "mase_undefined_series": 0,
+          "rmsse_undefined_series": 0,
+          "observations": 28000,
+          "actual_demand_total": 40657.0
+        }
+      },
+      "analysis": {
+        "challenger": "lightgbm",
+        "baselines": [
+          "rolling_average_7d",
+          "rolling_average_14d",
+          "rolling_average_30d",
+          "seasonal_naive_7d",
+          "arima_with_fallback"
+        ],
+        "best_baseline": "arima_with_fallback",
+        "best_baseline_basis": "lowest pooled WAPE among the baselines",
+        "series": 1000,
+        "bootstrap": {
+          "replicates": 2000,
+          "seed": 20160522,
+          "unit": "series resampled with replacement"
+        },
+        "versus": {
+          "rolling_average_7d": {
+            "wape_pct": {
+              "challenger": 74.47,
+              "baseline": 77.74,
+              "difference_points": 3.28,
+              "relative_improvement_pct": 4.21,
+              "ci95": [
+                2.39,
+                6.14
+              ]
+            },
+            "rmsse": {
+              "challenger": 0.734,
+              "baseline": 0.7768,
+              "relative_improvement_pct": 5.51,
+              "ci95": [
+                4.67,
+                6.38
+              ],
+              "series": 1000
+            },
+            "series_wins": 550,
+            "series_losses": 439,
+            "series_ties": 11,
+            "series_win_rate_pct": 55.6
+          },
+          "rolling_average_14d": {
+            "wape_pct": {
+              "challenger": 74.47,
+              "baseline": 78.34,
+              "difference_points": 3.88,
+              "relative_improvement_pct": 4.95,
+              "ci95": [
+                3.42,
+                6.41
+              ]
+            },
+            "rmsse": {
+              "challenger": 0.734,
+              "baseline": 0.7608,
+              "relative_improvement_pct": 3.52,
+              "ci95": [
+                2.95,
+                4.12
+              ],
+              "series": 1000
+            },
+            "series_wins": 571,
+            "series_losses": 418,
+            "series_ties": 11,
+            "series_win_rate_pct": 57.7
+          },
+          "rolling_average_30d": {
+            "wape_pct": {
+              "challenger": 74.47,
+              "baseline": 78.91,
+              "difference_points": 4.44,
+              "relative_improvement_pct": 5.63,
+              "ci95": [
+                3.87,
+                7.71
+              ]
+            },
+            "rmsse": {
+              "challenger": 0.734,
+              "baseline": 0.7513,
+              "relative_improvement_pct": 2.31,
+              "ci95": [
+                1.77,
+                2.84
+              ],
+              "series": 1000
+            },
+            "series_wins": 581,
+            "series_losses": 407,
+            "series_ties": 12,
+            "series_win_rate_pct": 58.8
+          },
+          "seasonal_naive_7d": {
+            "wape_pct": {
+              "challenger": 74.47,
+              "baseline": 90.09,
+              "difference_points": 15.62,
+              "relative_improvement_pct": 17.34,
+              "ci95": [
+                15.13,
+                19.7
+              ]
+            },
+            "rmsse": {
+              "challenger": 0.734,
+              "baseline": 0.9809,
+              "relative_improvement_pct": 25.17,
+              "ci95": [
+                23.82,
+                26.58
+              ],
+              "series": 1000
+            },
+            "series_wins": 636,
+            "series_losses": 353,
+            "series_ties": 11,
+            "series_win_rate_pct": 64.3
+          },
+          "arima_with_fallback": {
+            "wape_pct": {
+              "challenger": 74.47,
+              "baseline": 77.69,
+              "difference_points": 3.22,
+              "relative_improvement_pct": 4.14,
+              "ci95": [
+                2.88,
+                5.37
+              ]
+            },
+            "rmsse": {
+              "challenger": 0.734,
+              "baseline": 0.7471,
+              "relative_improvement_pct": 1.76,
+              "ci95": [
+                1.27,
+                2.26
+              ],
+              "series": 1000
+            },
+            "series_wins": 615,
+            "series_losses": 373,
+            "series_ties": 12,
+            "series_win_rate_pct": 62.2
+          }
+        },
+        "horizon": {
+          "days_ahead": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28
+          ],
+          "models": {
+            "rolling_average_7d": {
+              "mae": [
+                1.0472,
+                0.9504,
+                0.958,
+                0.9727,
+                1.1345,
+                1.1279,
+                1.2228,
+                1.0616,
+                1.1594,
+                1.1756,
+                1.1166,
+                1.1309,
+                1.3174,
+                1.1097,
+                1.2418,
+                1.0874,
+                1.1791,
+                1.0993,
+                1.0969,
+                1.2853,
+                1.5228,
+                1.126,
+                1.0271,
+                1.0739,
+                0.9565,
+                1.0128,
+                1.2023,
+                1.2121
+              ],
+              "rmse": [
+                3.1444,
+                1.771,
+                1.9278,
+                1.8555,
+                2.3095,
+                2.2541,
+                2.4515,
+                2.2027,
+                2.4219,
+                2.6616,
+                2.461,
+                2.3299,
+                2.6352,
+                2.5025,
+                3.4321,
+                2.1283,
+                2.5393,
+                2.3047,
+                2.2617,
+                3.0168,
+                3.9204,
+                2.2433,
+                1.994,
+                2.3155,
+                1.6942,
+                1.861,
+                2.4137,
+                2.0892
+              ],
+              "wape_pct": [
+                74.64,
+                78.55,
+                88.79,
+                81.6,
+                84.86,
+                73.82,
+                72.27,
+                82.94,
+                87.9,
+                89.53,
+                84.14,
+                83.34,
+                72.71,
+                76.74,
+                89.34,
+                89.72,
+                89.73,
+                89.96,
+                78.18,
+                72.94,
+                67.71,
+                73.45,
+                79.19,
+                78.9,
+                72.68,
+                67.84,
+                65.1,
+                61.74
+              ]
+            },
+            "rolling_average_14d": {
+              "mae": [
+                1.055,
+                0.9633,
+                0.9928,
+                0.9787,
+                1.1444,
+                1.1483,
+                1.2305,
+                1.0811,
+                1.1848,
+                1.1839,
+                1.1353,
+                1.1477,
+                1.3091,
+                1.1576,
+                1.2496,
+                1.1053,
+                1.1686,
+                1.0837,
+                1.0878,
+                1.3233,
+                1.4989,
+                1.1097,
+                1.0326,
+                1.0727,
+                0.9537,
+                1.0249,
+                1.2162,
+                1.2122
+              ],
+              "rmse": [
+                3.0837,
+                1.8195,
+                1.9909,
+                1.8293,
+                2.4418,
+                2.3817,
+                2.5255,
+                2.3362,
+                2.5813,
+                2.7541,
+                2.6505,
+                2.4277,
+                2.6704,
+                2.7443,
+                3.6042,
+                2.2867,
+                2.6126,
+                2.3695,
+                2.3123,
+                3.2024,
+                3.9791,
+                2.1958,
+                1.9649,
+                2.2232,
+                1.6454,
+                1.9996,
+                2.4192,
+                2.0935
+              ],
+              "wape_pct": [
+                75.19,
+                79.61,
+                92.01,
+                82.11,
+                85.59,
+                75.15,
+                72.72,
+                84.46,
+                89.82,
+                90.16,
+                85.56,
+                84.58,
+                72.24,
+                80.06,
+                89.9,
+                91.2,
+                88.94,
+                88.68,
+                77.53,
+                75.1,
+                66.65,
+                72.39,
+                79.61,
+                78.82,
+                72.47,
+                68.65,
+                65.85,
+                61.75
+              ]
+            },
+            "rolling_average_30d": {
+              "mae": [
+                1.0546,
+                0.9881,
+                1.0091,
+                1.0183,
+                1.1547,
+                1.1673,
+                1.2339,
+                1.096,
+                1.1788,
+                1.2085,
+                1.1563,
+                1.1574,
+                1.2969,
+                1.1455,
+                1.2372,
+                1.1094,
+                1.1826,
+                1.114,
+                1.1079,
+                1.3077,
+                1.4651,
+                1.1323,
+                1.0615,
+                1.0984,
+                0.97,
+                1.0194,
+                1.2085,
+                1.2012
+              ],
+              "rmse": [
+                3.0729,
+                1.8719,
+                2.0488,
+                1.9638,
+                2.522,
+                2.5144,
+                2.6454,
+                2.4583,
+                2.5989,
+                2.8474,
+                2.6617,
+                2.5427,
+                2.7152,
+                2.7301,
+                3.5258,
+                2.3253,
+                2.6985,
+                2.4992,
+                2.468,
+                3.148,
+                3.7641,
+                2.1809,
+                2.0697,
+                2.2962,
+                1.6943,
+                1.9456,
+                2.3654,
+                2.0681
+              ],
+              "wape_pct": [
+                75.17,
+                81.67,
+                93.52,
+                85.43,
+                86.36,
+                76.4,
+                72.93,
+                85.63,
+                89.37,
+                92.04,
+                87.14,
+                85.29,
+                71.57,
+                79.22,
+                89.01,
+                91.54,
+                90.0,
+                91.16,
+                78.97,
+                74.22,
+                65.15,
+                73.86,
+                81.84,
+                80.71,
+                73.71,
+                68.28,
+                65.43,
+                61.19
+              ]
+            },
+            "seasonal_naive_7d": {
+              "mae": [
+                1.257,
+                1.109,
+                0.987,
+                1.085,
+                1.218,
+                1.448,
+                1.492,
+                1.266,
+                1.256,
+                1.345,
+                1.25,
+                1.234,
+                1.588,
+                1.478,
+                1.43,
+                1.227,
+                1.256,
+                1.263,
+                1.234,
+                1.572,
+                1.711,
+                1.291,
+                1.146,
+                1.173,
+                1.135,
+                1.224,
+                1.489,
+                1.463
+              ],
+              "rmse": [
+                3.4697,
+                2.1135,
+                2.0603,
+                2.3292,
+                2.3478,
+                3.2037,
+                3.1601,
+                2.8492,
+                2.6272,
+                3.1703,
+                2.6207,
+                2.5163,
+                3.4549,
+                3.2462,
+                4.134,
+                2.3856,
+                2.7085,
+                2.7282,
+                2.49,
+                3.7197,
+                3.9473,
+                2.7234,
+                2.2583,
+                2.6809,
+                2.2282,
+                2.3664,
+                3.3771,
+                2.7216
+              ],
+              "wape_pct": [
+                89.59,
+                91.65,
+                91.47,
+                91.02,
+                91.1,
+                94.76,
+                88.18,
+                98.91,
+                95.22,
+                102.44,
+                94.2,
+                90.94,
+                87.64,
+                102.21,
+                102.88,
+                101.24,
+                95.59,
+                103.36,
+                87.95,
+                89.22,
+                76.08,
+                84.21,
+                88.36,
+                86.19,
+                86.25,
+                81.98,
+                80.62,
+                74.53
+              ]
+            },
+            "arima_with_fallback": {
+              "mae": [
+                1.0392,
+                0.9717,
+                0.9914,
+                0.9932,
+                1.1279,
+                1.1429,
+                1.2136,
+                1.0699,
+                1.1597,
+                1.1809,
+                1.1269,
+                1.1409,
+                1.2816,
+                1.1246,
+                1.2354,
+                1.0999,
+                1.1617,
+                1.0926,
+                1.0861,
+                1.28,
+                1.4719,
+                1.106,
+                1.0502,
+                1.0791,
+                0.9586,
+                1.0052,
+                1.1924,
+                1.2015
+              ],
+              "rmse": [
+                2.9876,
+                1.7938,
+                1.9659,
+                1.8622,
+                2.3678,
+                2.345,
+                2.4898,
+                2.2979,
+                2.4531,
+                2.6947,
+                2.5091,
+                2.3837,
+                2.599,
+                2.5764,
+                3.4182,
+                2.1862,
+                2.544,
+                2.3432,
+                2.2922,
+                3.017,
+                3.8005,
+                2.165,
+                2.0081,
+                2.2224,
+                1.6518,
+                1.8405,
+                2.3219,
+                2.0543
+              ],
+              "wape_pct": [
+                74.07,
+                80.31,
+                91.88,
+                83.32,
+                84.36,
+                74.8,
+                71.73,
+                83.59,
+                87.92,
+                89.94,
+                84.92,
+                84.08,
+                70.73,
+                77.78,
+                88.88,
+                90.75,
+                88.41,
+                89.41,
+                77.41,
+                72.64,
+                65.45,
+                72.15,
+                80.97,
+                79.29,
+                72.84,
+                67.33,
+                64.56,
+                61.21
+              ]
+            },
+            "lightgbm": {
+              "mae": [
+                0.9761,
+                0.8356,
+                0.8135,
+                0.8502,
+                1.074,
+                1.1907,
+                1.2614,
+                1.073,
+                1.1199,
+                1.1163,
+                1.0449,
+                1.1153,
+                1.2256,
+                1.1685,
+                1.1648,
+                1.015,
+                1.0481,
+                0.9854,
+                1.0437,
+                1.2828,
+                1.4771,
+                1.1074,
+                0.9737,
+                0.9863,
+                0.9062,
+                1.0333,
+                1.2103,
+                1.1771
+              ],
+              "rmse": [
+                2.9898,
+                1.5782,
+                1.6184,
+                1.5973,
+                2.1289,
+                2.5119,
+                2.8193,
+                2.3916,
+                2.296,
+                2.5071,
+                2.1589,
+                2.1373,
+                2.3571,
+                2.5925,
+                3.2031,
+                1.955,
+                2.215,
+                1.9984,
+                1.9662,
+                2.9404,
+                3.7901,
+                2.1731,
+                1.8882,
+                2.2259,
+                1.6376,
+                1.9179,
+                2.4,
+                2.0215
+              ],
+              "wape_pct": [
+                69.57,
+                69.06,
+                75.39,
+                71.32,
+                80.33,
+                77.93,
+                74.55,
+                83.83,
+                84.9,
+                85.02,
+                78.74,
+                82.19,
+                67.64,
+                80.81,
+                83.8,
+                83.75,
+                79.77,
+                80.64,
+                74.39,
+                72.8,
+                65.68,
+                72.23,
+                75.08,
+                72.47,
+                68.86,
+                69.21,
+                65.53,
+                59.97
+              ]
+            }
+          }
+        },
+        "daily_totals": {
+          "dates": [
+            "2016-04-25",
+            "2016-04-26",
+            "2016-04-27",
+            "2016-04-28",
+            "2016-04-29",
+            "2016-04-30",
+            "2016-05-01",
+            "2016-05-02",
+            "2016-05-03",
+            "2016-05-04",
+            "2016-05-05",
+            "2016-05-06",
+            "2016-05-07",
+            "2016-05-08",
+            "2016-05-09",
+            "2016-05-10",
+            "2016-05-11",
+            "2016-05-12",
+            "2016-05-13",
+            "2016-05-14",
+            "2016-05-15",
+            "2016-05-16",
+            "2016-05-17",
+            "2016-05-18",
+            "2016-05-19",
+            "2016-05-20",
+            "2016-05-21",
+            "2016-05-22"
+          ],
+          "actual": [
+            1403.0,
+            1210.0,
+            1079.0,
+            1192.0,
+            1337.0,
+            1528.0,
+            1692.0,
+            1280.0,
+            1319.0,
+            1313.0,
+            1327.0,
+            1357.0,
+            1812.0,
+            1446.0,
+            1390.0,
+            1212.0,
+            1314.0,
+            1222.0,
+            1403.0,
+            1762.0,
+            2249.0,
+            1533.0,
+            1297.0,
+            1361.0,
+            1316.0,
+            1493.0,
+            1847.0,
+            1963.0
+          ],
+          "models": {
+            "rolling_average_7d": [
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15,
+              1428.15
+            ],
+            "rolling_average_14d": [
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24,
+              1479.24
+            ],
+            "rolling_average_30d": [
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03,
+              1544.03
+            ],
+            "seasonal_naive_7d": [
+              1332.0,
+              1279.0,
+              1142.0,
+              1283.0,
+              1375.0,
+              1748.0,
+              1838.0,
+              1332.0,
+              1279.0,
+              1142.0,
+              1283.0,
+              1375.0,
+              1748.0,
+              1838.0,
+              1332.0,
+              1279.0,
+              1142.0,
+              1283.0,
+              1375.0,
+              1748.0,
+              1838.0,
+              1332.0,
+              1279.0,
+              1142.0,
+              1283.0,
+              1375.0,
+              1748.0,
+              1838.0
+            ],
+            "arima_with_fallback": [
+              1551.62,
+              1527.0,
+              1522.43,
+              1521.52,
+              1521.38,
+              1521.43,
+              1521.47,
+              1521.48,
+              1521.52,
+              1521.54,
+              1521.55,
+              1521.55,
+              1521.55,
+              1521.55,
+              1521.55,
+              1521.55,
+              1521.55,
+              1521.55,
+              1521.55,
+              1521.55,
+              1521.55,
+              1521.55,
+              1521.55,
+              1521.55,
+              1521.55,
+              1521.55,
+              1521.55,
+              1521.55
+            ],
+            "lightgbm": [
+              1285.1,
+              1188.68,
+              1134.17,
+              1147.85,
+              1324.99,
+              1655.57,
+              1911.5,
+              1479.56,
+              1512.09,
+              1339.87,
+              1293.32,
+              1472.68,
+              1674.77,
+              1652.36,
+              1446.73,
+              1262.23,
+              1300.05,
+              1304.68,
+              1400.09,
+              1774.64,
+              1919.0,
+              1337.59,
+              1218.63,
+              1193.75,
+              1180.09,
+              1331.47,
+              1660.23,
+              1747.05
+            ]
+          }
+        },
+        "segments": [
+          {
+            "pattern": "smooth",
+            "series": 102,
+            "actual_demand_total": 15004.0,
+            "models": {
+              "rolling_average_7d": {
+                "wape_pct": 50.59,
+                "mae": 2.6578
+              },
+              "rolling_average_14d": {
+                "wape_pct": 50.83,
+                "mae": 2.6704
+              },
+              "rolling_average_30d": {
+                "wape_pct": 51.52,
+                "mae": 2.7064
+              },
+              "seasonal_naive_7d": {
+                "wape_pct": 59.08,
+                "mae": 3.1036
+              },
+              "arima_with_fallback": {
+                "wape_pct": 51.01,
+                "mae": 2.6801
+              },
+              "lightgbm": {
+                "wape_pct": 48.7,
+                "mae": 2.5583
+              }
+            }
+          },
+          {
+            "pattern": "erratic",
+            "series": 30,
+            "actual_demand_total": 4219.0,
+            "models": {
+              "rolling_average_7d": {
+                "wape_pct": 67.65,
+                "mae": 3.3979
+              },
+              "rolling_average_14d": {
+                "wape_pct": 67.84,
+                "mae": 3.4072
+              },
+              "rolling_average_30d": {
+                "wape_pct": 65.82,
+                "mae": 3.3058
+              },
+              "seasonal_naive_7d": {
+                "wape_pct": 89.76,
+                "mae": 4.5083
+              },
+              "arima_with_fallback": {
+                "wape_pct": 65.73,
+                "mae": 3.3011
+              },
+              "lightgbm": {
+                "wape_pct": 60.75,
+                "mae": 3.0513
+              }
+            }
+          },
+          {
+            "pattern": "intermittent",
+            "series": 766,
+            "actual_demand_total": 16093.0,
+            "models": {
+              "rolling_average_7d": {
+                "wape_pct": 103.85,
+                "mae": 0.7792
+              },
+              "rolling_average_14d": {
+                "wape_pct": 104.43,
+                "mae": 0.7836
+              },
+              "rolling_average_30d": {
+                "wape_pct": 106.14,
+                "mae": 0.7964
+              },
+              "seasonal_naive_7d": {
+                "wape_pct": 115.88,
+                "mae": 0.8695
+              },
+              "arima_with_fallback": {
+                "wape_pct": 103.73,
+                "mae": 0.7783
+              },
+              "lightgbm": {
+                "wape_pct": 99.76,
+                "mae": 0.7485
+              }
+            }
+          },
+          {
+            "pattern": "lumpy",
+            "series": 102,
+            "actual_demand_total": 5341.0,
+            "models": {
+              "rolling_average_7d": {
+                "wape_pct": 83.33,
+                "mae": 1.5583
+              },
+              "rolling_average_14d": {
+                "wape_pct": 85.33,
+                "mae": 1.5957
+              },
+              "rolling_average_30d": {
+                "wape_pct": 84.12,
+                "mae": 1.573
+              },
+              "seasonal_naive_7d": {
+                "wape_pct": 99.74,
+                "mae": 1.8652
+              },
+              "arima_with_fallback": {
+                "wape_pct": 83.59,
+                "mae": 1.5632
+              },
+              "lightgbm": {
+                "wape_pct": 81.48,
+                "mae": 1.5238
+              }
+            }
+          }
+        ],
+        "highlights": {
+          "baseline": "arima_with_fallback",
+          "gains": [
+            {
+              "item_id": "FOODS_3_362",
+              "store_id": "CA_3",
+              "pattern": "intermittent",
+              "actual_demand_total": 313.0,
+              "challenger_mae": 17.7107,
+              "baseline_mae": 21.4593,
+              "absolute_error_saved": 104.96
+            },
+            {
+              "item_id": "FOODS_3_362",
+              "store_id": "CA_1",
+              "pattern": "intermittent",
+              "actual_demand_total": 183.0,
+              "challenger_mae": 8.9264,
+              "baseline_mae": 12.0554,
+              "absolute_error_saved": 87.61
+            },
+            {
+              "item_id": "FOODS_3_454",
+              "store_id": "WI_3",
+              "pattern": "erratic",
+              "actual_demand_total": 229.0,
+              "challenger_mae": 6.2129,
+              "baseline_mae": 8.7411,
+              "absolute_error_saved": 70.79
+            },
+            {
+              "item_id": "FOODS_3_362",
+              "store_id": "CA_2",
+              "pattern": "intermittent",
+              "actual_demand_total": 183.0,
+              "challenger_mae": 9.3946,
+              "baseline_mae": 11.7375,
+              "absolute_error_saved": 65.6
+            },
+            {
+              "item_id": "FOODS_3_362",
+              "store_id": "WI_1",
+              "pattern": "intermittent",
+              "actual_demand_total": 109.0,
+              "challenger_mae": 5.3714,
+              "baseline_mae": 7.2957,
+              "absolute_error_saved": 53.88
+            }
+          ],
+          "losses": [
+            {
+              "item_id": "HOUSEHOLD_1_430",
+              "store_id": "CA_3",
+              "pattern": "smooth",
+              "actual_demand_total": 21.0,
+              "challenger_mae": 4.6718,
+              "baseline_mae": 2.5179,
+              "absolute_error_saved": -60.31
+            },
+            {
+              "item_id": "HOUSEHOLD_1_334",
+              "store_id": "TX_3",
+              "pattern": "smooth",
+              "actual_demand_total": 204.0,
+              "challenger_mae": 6.3068,
+              "baseline_mae": 4.9611,
+              "absolute_error_saved": -37.68
+            },
+            {
+              "item_id": "FOODS_3_516",
+              "store_id": "TX_1",
+              "pattern": "smooth",
+              "actual_demand_total": 40.0,
+              "challenger_mae": 6.5707,
+              "baseline_mae": 5.7961,
+              "absolute_error_saved": -21.69
+            },
+            {
+              "item_id": "FOODS_3_546",
+              "store_id": "WI_3",
+              "pattern": "intermittent",
+              "actual_demand_total": 19.0,
+              "challenger_mae": 1.755,
+              "baseline_mae": 1.1339,
+              "absolute_error_saved": -17.39
+            },
+            {
+              "item_id": "FOODS_3_827",
+              "store_id": "CA_3",
+              "pattern": "lumpy",
+              "actual_demand_total": 131.0,
+              "challenger_mae": 3.1918,
+              "baseline_mae": 2.5857,
+              "absolute_error_saved": -16.97
+            }
+          ]
+        }
+      },
+      "arima": {
+        "candidates": 999,
+        "attempted": 999,
+        "fitted": 999,
+        "fallback_reasons": {
+          "insufficient_nonzero_history": 1
+        }
+      },
+      "lightgbm": {
+        "used_fallback": false,
+        "fallback_reason": null,
+        "model": "LightGBM",
+        "library_version": "4.7.0",
+        "strategy": "global model, direct multi-horizon",
+        "series": 1000,
+        "series_with_sales": 1000,
+        "history_days": 1500,
+        "history_start": "2012-03-17",
+        "history_end": "2016-04-24",
+        "aggregates": [
+          "all",
+          "location",
+          "item",
+          "department_location"
+        ],
+        "invalid_history_values": 0,
+        "num_threads": 4,
+        "origins": 53,
+        "origin_stride_days": 28,
+        "training_rows": 1272516,
+        "boosting_rounds": 1500,
+        "first_origin": "2012-04-01",
+        "trees": 1500,
+        "features": [
+          "last_day",
+          "mean_7",
+          "mean_14",
+          "mean_28",
+          "mean_56",
+          "mean_112",
+          "mean_364",
+          "std_28",
+          "zero_share_28",
+          "days_since_sale",
+          "days_since_first_sale",
+          "trend_28_112",
+          "year_over_year_28",
+          "same_weekday_last",
+          "same_weekday_mean_4",
+          "same_weekday_mean_8",
+          "weekday_index",
+          "year_ago",
+          "year_ago_mean_7",
+          "year_ago_shape",
+          "all_trend_7_28",
+          "all_trend_28_112",
+          "all_weekday_index",
+          "all_year_ago_shape",
+          "location_trend_7_28",
+          "location_trend_28_112",
+          "location_weekday_index",
+          "location_year_ago_shape",
+          "item_trend_7_28",
+          "item_trend_28_112",
+          "item_weekday_index",
+          "item_year_ago_shape",
+          "department_location_trend_7_28",
+          "department_location_trend_28_112",
+          "department_location_weekday_index",
+          "department_location_year_ago_shape",
+          "days_ahead",
+          "weekday",
+          "day_of_month",
+          "month",
+          "day_of_year",
+          "holiday",
+          "days_to_holiday",
+          "days_after_holiday",
+          "snap",
+          "item",
+          "location",
+          "category",
+          "subcategory",
+          "region"
+        ],
+        "categorical_features": [
+          "item",
+          "location",
+          "category",
+          "subcategory",
+          "region"
+        ],
+        "feature_importance": [
+          {
+            "feature": "mean_28",
+            "label": "28-day mean demand",
+            "gain_pct": 37.63
+          },
+          {
+            "feature": "mean_14",
+            "label": "14-day mean demand",
+            "gain_pct": 27.12
+          },
+          {
+            "feature": "mean_364",
+            "label": "364-day mean demand",
+            "gain_pct": 6.69
+          },
+          {
+            "feature": "item",
+            "label": "Item",
+            "gain_pct": 5.37
+          },
+          {
+            "feature": "mean_112",
+            "label": "112-day mean demand",
+            "gain_pct": 4.35
+          },
+          {
+            "feature": "mean_7",
+            "label": "7-day mean demand",
+            "gain_pct": 1.93
+          },
+          {
+            "feature": "mean_56",
+            "label": "56-day mean demand",
+            "gain_pct": 1.67
+          },
+          {
+            "feature": "days_since_sale",
+            "label": "Days since the last sale",
+            "gain_pct": 1.32
+          },
+          {
+            "feature": "item_trend_7_28",
+            "label": "Item, all stores: 7-day vs 28-day level",
+            "gain_pct": 1.1
+          },
+          {
+            "feature": "item_trend_28_112",
+            "label": "Item, all stores: 28-day vs 112-day level",
+            "gain_pct": 1.09
+          },
+          {
+            "feature": "same_weekday_mean_8",
+            "label": "Same-weekday mean, 8 weeks",
+            "gain_pct": 0.86
+          },
+          {
+            "feature": "std_28",
+            "label": "28-day demand volatility",
+            "gain_pct": 0.79
+          },
+          {
+            "feature": "days_ahead",
+            "label": "Days ahead",
+            "gain_pct": 0.62
+          },
+          {
+            "feature": "location",
+            "label": "Store or warehouse",
+            "gain_pct": 0.62
+          },
+          {
+            "feature": "day_of_year",
+            "label": "Day of year",
+            "gain_pct": 0.58
+          },
+          {
+            "feature": "days_since_first_sale",
+            "label": "Days since the first sale",
+            "gain_pct": 0.47
+          },
+          {
+            "feature": "item_year_ago_shape",
+            "label": "Item, all stores: seasonal shape a year earlier",
+            "gain_pct": 0.45
+          },
+          {
+            "feature": "trend_28_112",
+            "label": "28-day vs 112-day level",
+            "gain_pct": 0.42
+          },
+          {
+            "feature": "all_weekday_index",
+            "label": "All series: weekday index",
+            "gain_pct": 0.42
+          },
+          {
+            "feature": "all_trend_7_28",
+            "label": "All series: 7-day vs 28-day level",
+            "gain_pct": 0.37
+          },
+          {
+            "feature": "all_trend_28_112",
+            "label": "All series: 28-day vs 112-day level",
+            "gain_pct": 0.35
+          },
+          {
+            "feature": "all_year_ago_shape",
+            "label": "All series: seasonal shape a year earlier",
+            "gain_pct": 0.35
+          },
+          {
+            "feature": "year_over_year_28",
+            "label": "28-day level vs a year earlier",
+            "gain_pct": 0.34
+          },
+          {
+            "feature": "item_weekday_index",
+            "label": "Item, all stores: weekday index",
+            "gain_pct": 0.33
+          },
+          {
+            "feature": "location_weekday_index",
+            "label": "Store: weekday index",
+            "gain_pct": 0.3
+          },
+          {
+            "feature": "department_location_trend_7_28",
+            "label": "Department in store: 7-day vs 28-day level",
+            "gain_pct": 0.29
+          },
+          {
+            "feature": "day_of_month",
+            "label": "Day of month",
+            "gain_pct": 0.29
+          },
+          {
+            "feature": "year_ago_mean_7",
+            "label": "Week around the date a year earlier",
+            "gain_pct": 0.28
+          },
+          {
+            "feature": "department_location_trend_28_112",
+            "label": "Department in store: 28-day vs 112-day level",
+            "gain_pct": 0.28
+          },
+          {
+            "feature": "weekday",
+            "label": "Target weekday",
+            "gain_pct": 0.26
+          },
+          {
+            "feature": "location_trend_7_28",
+            "label": "Store: 7-day vs 28-day level",
+            "gain_pct": 0.24
+          },
+          {
+            "feature": "department_location_year_ago_shape",
+            "label": "Department in store: seasonal shape a year earlier",
+            "gain_pct": 0.24
+          },
+          {
+            "feature": "location_trend_28_112",
+            "label": "Store: 28-day vs 112-day level",
+            "gain_pct": 0.23
+          },
+          {
+            "feature": "location_year_ago_shape",
+            "label": "Store: seasonal shape a year earlier",
+            "gain_pct": 0.22
+          },
+          {
+            "feature": "days_after_holiday",
+            "label": "Days since the last holiday",
+            "gain_pct": 0.22
+          },
+          {
+            "feature": "weekday_index",
+            "label": "Weekday index, this series",
+            "gain_pct": 0.2
+          },
+          {
+            "feature": "zero_share_28",
+            "label": "Share of zero days, last 28",
+            "gain_pct": 0.19
+          },
+          {
+            "feature": "year_ago_shape",
+            "label": "Seasonal shape a year earlier",
+            "gain_pct": 0.19
+          },
+          {
+            "feature": "holiday",
+            "label": "Holiday",
+            "gain_pct": 0.19
+          },
+          {
+            "feature": "days_to_holiday",
+            "label": "Days to the next holiday",
+            "gain_pct": 0.19
+          },
+          {
+            "feature": "same_weekday_mean_4",
+            "label": "Same-weekday mean, 4 weeks",
+            "gain_pct": 0.18
+          },
+          {
+            "feature": "department_location_weekday_index",
+            "label": "Department in store: weekday index",
+            "gain_pct": 0.17
+          },
+          {
+            "feature": "last_day",
+            "label": "Demand on the cutoff day",
+            "gain_pct": 0.13
+          },
+          {
+            "feature": "snap",
+            "label": "SNAP benefit day",
+            "gain_pct": 0.12
+          },
+          {
+            "feature": "month",
+            "label": "Month",
+            "gain_pct": 0.09
+          },
+          {
+            "feature": "year_ago",
+            "label": "Demand a year earlier",
+            "gain_pct": 0.08
+          },
+          {
+            "feature": "subcategory",
+            "label": "Department",
+            "gain_pct": 0.08
+          },
+          {
+            "feature": "same_weekday_last",
+            "label": "Last same-weekday demand",
+            "gain_pct": 0.05
+          },
+          {
+            "feature": "category",
+            "label": "Category",
+            "gain_pct": 0.05
+          },
+          {
+            "feature": "region",
+            "label": "State",
+            "gain_pct": 0.04
+          }
+        ],
+        "zero_history_series": 0,
+        "params": {
+          "objective": "tweedie",
+          "tweedie_variance_power": 1.4,
+          "learning_rate": 0.05,
+          "num_leaves": 63,
+          "min_data_in_leaf": 100,
+          "feature_fraction": 0.8,
+          "bagging_fraction": 0.8,
+          "lambda_l2": 1.0
+        },
+        "training_seconds": 55.79
+      },
+      "timings": {
+        "arima_seconds": 17.8,
+        "lightgbm_seconds": 55.8
+      }
+    }
+  ]
+}

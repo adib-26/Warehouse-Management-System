@@ -290,9 +290,10 @@ class ForecastRunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     source: Literal["M5", "WMS"]
-    model: Literal["rolling_average", "arima"] = "rolling_average"
+    model: Literal["rolling_average", "arima", "lightgbm"] = "rolling_average"
     window_days: Literal[7, 14, 30] = 7
-    history_days: Literal[90, 180, 365] = 365
+    # ARIMA accepts 90, 180, or 365 days; LightGBM accepts 365, 730, or 1095.
+    history_days: Literal[90, 180, 365, 730, 1095] = 365
     fallback_window_days: Literal[7, 14, 30] = 7
     series_limit: int = Field(default=1000, ge=1, le=1000)
     max_arima_series: int = Field(default=100, ge=1, le=250)
@@ -301,12 +302,32 @@ class ForecastRunRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_arima_series_limits(self):
+        if self.model == "arima" and self.history_days > 365:
+            raise ValueError("ARIMA history_days must be 90, 180, or 365")
+        if self.model == "lightgbm":
+            if "history_days" not in self.model_fields_set:
+                self.history_days = 730
+            elif self.history_days < 365:
+                raise ValueError("LightGBM history_days must be 365, 730, or 1095")
         if self.model == "arima" and self.max_arima_series > self.series_limit:
             if "max_arima_series" not in self.model_fields_set:
                 self.max_arima_series = self.series_limit
                 return self
             raise ValueError("max_arima_series cannot exceed series_limit")
         return self
+
+
+class LightGBMForecastRequest(BaseModel):
+    """Forward forecast from one global LightGBM model across the sampled series."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source: Literal["M5", "WMS"]
+    history_days: Literal[365, 730, 1095] = 730
+    fallback_window_days: Literal[7, 14, 30] = 7
+    series_limit: int = Field(default=1000, ge=1, le=1000)
+    horizon_days: int = Field(default=28, ge=1, le=90)
+    as_of_date: Optional[date] = None
 
 
 class ForecastComparisonRequest(BaseModel):
@@ -334,7 +355,9 @@ class M5EvaluationRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     experiment: Literal["development", "final"] = "development"
-    series_limit: int = Field(default=100, ge=1, le=250)
+    # LightGBM is one model across every series, so it can use the whole
+    # 1,000-series sample. ARIMA fits stay capped by max_arima_series.
+    series_limit: int = Field(default=100, ge=1, le=1000)
     max_arima_series: int = Field(default=100, ge=1, le=250)
 
     @model_validator(mode="after")

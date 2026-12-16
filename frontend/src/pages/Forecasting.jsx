@@ -1,16 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { authFetch } from "../api";
 import { useAuth } from "../AuthContext";
 // The shared helpers are behaviourally identical to the local copies this page
 // used to define; the aliases keep the call sites unchanged.
 import { formatQuantity as formatNumber, formatDateTime as formatTimestamp } from "../format";
+import { postForecast } from "../forecastJobs";
 import PageHeader from "../components/PageHeader";
 
 const RESULT_PAGE_SIZE = 100;
 const EVALUATION_PAGE_SIZE = 100;
 const WINDOW_OPTIONS = [7, 14, 30];
 const HISTORY_OPTIONS = [90, 180, 365];
-const M5_EVALUATION_RUN_MODEL_NAME = "M5 fixed evaluation (4 models)";
+const LIGHTGBM_HISTORY_OPTIONS = [365, 730, 1095];
+// Runs saved before seasonal naive and LightGBM joined the benchmark keep
+// their four-model names.
+const M5_EVALUATION_RUN_MODEL_NAMES = ["M5 fixed evaluation (6 models)", "M5 fixed evaluation (4 models)"];
+const COMPARISON_RUN_MODEL_NAMES = ["Forecast comparison (6 models)", "Forecast comparison (4 models)"];
+const isM5EvaluationRun = run => M5_EVALUATION_RUN_MODEL_NAMES.includes(run?.model_name);
 
 const FORECAST_TABS = [
   { id: "forecast", title: "Forecast" },
@@ -62,7 +69,9 @@ function comparisonModelLabel(model) {
   if (model === "rolling_average_7d") return "7-day rolling average";
   if (model === "rolling_average_14d") return "14-day rolling average";
   if (model === "rolling_average_30d") return "30-day rolling average";
+  if (model === "seasonal_naive_7d") return "Seasonal naive (weekly)";
   if (model === "arima_with_fallback") return "ARIMA(1,1,1) + 7-day fallback";
+  if (model === "lightgbm") return "LightGBM";
   if (model === "tie") return "Tie";
   return "Unavailable";
 }
@@ -71,7 +80,9 @@ const COMPARISON_MODELS = [
   { key: "rolling_average_7d", label: "7-day rolling average" },
   { key: "rolling_average_14d", label: "14-day rolling average" },
   { key: "rolling_average_30d", label: "30-day rolling average" },
+  { key: "seasonal_naive_7d", label: "Seasonal naive (weekly)" },
   { key: "arima_with_fallback", label: "ARIMA(1,1,1) + 7-day fallback" },
+  { key: "lightgbm", label: "LightGBM (global model)" },
 ];
 
 const M5_EXPERIMENTS = [
@@ -95,15 +106,24 @@ const STOCKOUT_COMPARISON_MODELS = [
   { value: "30-day rolling average", label: "30-day rolling average" },
   { value: "ARIMA(1,1,1) + rolling fallback", label: "ARIMA with 7-day fallback" },
 ];
+const STOCKOUT_BENCHMARK_MODELS = [
+  ...STOCKOUT_COMPARISON_MODELS,
+  { value: "Seasonal naive (weekly)", label: "Seasonal naive (weekly)" },
+  { value: "LightGBM + rolling fallback", label: "LightGBM" },
+];
 
 function stockoutModelOptions(run) {
   if (!run) return [];
-  if (run.model_name === "Forecast comparison (4 models)" || run.model_name === M5_EVALUATION_RUN_MODEL_NAME) {
-    return STOCKOUT_COMPARISON_MODELS;
+  if (COMPARISON_RUN_MODEL_NAMES.includes(run.model_name) || isM5EvaluationRun(run)) {
+    const parameters = parseRunParameters(run.parameters);
+    return (parameters.models?.length || 0) > 4 ? STOCKOUT_BENCHMARK_MODELS : STOCKOUT_COMPARISON_MODELS;
   }
   if (run.model_name === "ARIMA(1,1,1)") {
     return [{ value: "ARIMA(1,1,1) + rolling fallback", label: "ARIMA with rolling fallback" }];
   }
+  // A LightGBM run saves either LightGBM rows or, when it could not train,
+  // rolling-average fallback rows. Let the API pick whichever it holds.
+  if (run.model_name === "LightGBM") return [{ value: "", label: "LightGBM" }];
   return [{ value: run.model_name, label: run.model_name }];
 }
 
@@ -423,7 +443,7 @@ export default function Forecasting() {
 
   useEffect(() => {
     const selectedRun = runs.find(run => run.id === selectedRunId);
-    if (selectedRun?.model_name === M5_EVALUATION_RUN_MODEL_NAME && selectedRun.id !== m5EvaluationRunId) {
+    if (isM5EvaluationRun(selectedRun) && selectedRun.id !== m5EvaluationRunId) {
       setM5Evaluation(null);
       setM5EvaluationRows([]);
       setM5EvaluationMeta(null);
@@ -444,22 +464,29 @@ export default function Forecasting() {
         payload.history_days = Number(historyDays);
         payload.fallback_window_days = Number(windowDays);
         payload.max_arima_series = Number(Math.min(maxArimaSeries, seriesLimit));
+      } else if (model === "lightgbm") {
+        payload.history_days = Number(historyDays);
+        payload.fallback_window_days = Number(windowDays);
       } else {
         payload.window_days = Number(windowDays);
       }
       if (asOfDate) payload.as_of_date = asOfDate;
-      const endpoint = model === "arima" ? "/forecasts/arima" : "/forecasts/rolling-average";
-      const response = await authFetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(errorMessage(data, "Could not generate the forecast."));
+      const endpoint = {
+        arima: "/forecasts/arima",
+        lightgbm: "/forecasts/lightgbm",
+        rolling_average: "/forecasts/rolling-average",
+      }[model];
+      const { ok, data } = await postForecast(endpoint, payload);
+      if (!ok) throw new Error(errorMessage(data, "Could not generate the forecast."));
 
-      const modelSummary = model === "arima"
-        ? ` ARIMA fit ${formatNumber(data.arima_series_processed)} series; rolling average handled ${formatNumber(data.fallback_series_processed)} fallback series${data.arima_sample_truncated ? ` (fit cap: ${formatNumber(data.max_arima_series)} series)` : ""}.`
-        : "";
+      let modelSummary = "";
+      if (model === "arima") {
+        modelSummary = ` ARIMA fit ${formatNumber(data.arima_series_processed)} series; rolling average handled ${formatNumber(data.fallback_series_processed)} fallback series${data.arima_sample_truncated ? ` (fit cap: ${formatNumber(data.max_arima_series)} series)` : ""}.`;
+      } else if (model === "lightgbm") {
+        modelSummary = data.used_fallback
+          ? ` LightGBM could not train (${String(data.fallback_reason || "").replaceAll("_", " ")}), so every series used the ${data.fallback_window_days}-day rolling average.`
+          : ` One LightGBM model learned from ${formatNumber(data.training?.training_rows)} training rows with ${formatNumber(data.training?.boosting_rounds)} trees.`;
+      }
       setNotice({
         type: "success",
         text: `Generated ${formatNumber(data.predictions_written)} predictions for ${formatNumber(data.series_processed)} product and warehouse series through ${data.forecast_dates?.at(-1) || "the selected horizon"}.${modelSummary}`,
@@ -501,13 +528,8 @@ export default function Forecasting() {
         max_arima_series: Number(comparisonArimaLimit),
       };
       if (comparisonAsOfDate) payload.as_of_date = comparisonAsOfDate;
-      const response = await authFetch("/forecasts/compare", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(errorMessage(data, "Could not compare the models."));
+      const { ok, data } = await postForecast("/forecasts/compare", payload);
+      if (!ok) throw new Error(errorMessage(data, "Could not compare the models."));
       setComparison(data);
       setM5Evaluation(null);
       setM5EvaluationRunId(null);
@@ -546,17 +568,12 @@ export default function Forecasting() {
     setResultOffset(0);
     setSelectedRunId(null);
     try {
-      const response = await authFetch("/forecasts/m5-evaluations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          experiment: m5Experiment,
-          series_limit: Number(m5SeriesLimit),
-          max_arima_series: Number(m5ArimaLimit),
-        }),
+      const { ok, data } = await postForecast("/forecasts/m5-evaluations", {
+        experiment: m5Experiment,
+        series_limit: Number(m5SeriesLimit),
+        max_arima_series: Number(m5ArimaLimit),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(errorMessage(data, "Could not run the fixed M5 evaluation."));
+      if (!ok) throw new Error(errorMessage(data, "Could not run the fixed M5 evaluation."));
       setM5Evaluation(data);
       setM5EvaluationRows([]);
       setM5EvaluationMeta(null);
@@ -583,7 +600,7 @@ export default function Forecasting() {
     setResultMeta(null);
     setResultOffset(0);
     setSelectedRunId(runId);
-    if (run?.model_name === M5_EVALUATION_RUN_MODEL_NAME) {
+    if (isM5EvaluationRun(run)) {
       setM5Evaluation(null);
       setM5EvaluationRows([]);
       setM5EvaluationMeta(null);
@@ -656,7 +673,7 @@ export default function Forecasting() {
     setStockoutError("");
     setStockoutResult(null);
     const payload = {
-      model_name: selectedStockoutModel,
+      ...(selectedStockoutModel ? { model_name: selectedStockoutModel } : {}),
       default_lead_time_days: Number(defaultLeadTimeDays),
       default_safety_stock: Number(defaultSafetyStock),
       critical_max_days: Number(criticalMaxDays),
@@ -773,16 +790,25 @@ export default function Forecasting() {
             <p className="muted" style={{ margin: "-6px 0 18px" }}>
               {model === "arima"
                 ? "ARIMA(1,1,1) uses daily history with zero-sales days retained. Sparse histories, convergence problems, invalid predictions, and series outside the deterministic fit cap use the rolling-average fallback."
-                : "The rolling average divides demand across every calendar day in the window. Dates without recorded demand count as zero."}
+                : model === "lightgbm"
+                  ? "LightGBM trains one model across every sampled series and predicts each day of the horizon directly from what was known at the cutoff: recent levels, weekday shape, last year's season, holidays, and the store, item, and category totals."
+                  : "The rolling average divides demand across every calendar day in the window. Dates without recorded demand count as zero."}
             </p>
             <form onSubmit={runForecast}>
               <fieldset disabled={isForecastActionRunning} style={{ border: 0, padding: 0, margin: 0 }}>
               <div className="form-grid" style={{ marginBottom: 18 }}>
                 <div className="input-group">
                   <label className="input-label" htmlFor="forecast-model">Forecast model</label>
-                  <select id="forecast-model" className="select" value={model} onChange={event => setModel(event.target.value)}>
+                  <select id="forecast-model" className="select" value={model} onChange={event => {
+                    const nextModel = event.target.value;
+                    setModel(nextModel);
+                    // ARIMA and LightGBM accept different history lengths.
+                    if (nextModel === "lightgbm") setHistoryDays(current => (LIGHTGBM_HISTORY_OPTIONS.includes(current) ? current : 730));
+                    if (nextModel === "arima") setHistoryDays(current => (HISTORY_OPTIONS.includes(current) ? current : 365));
+                  }}>
                     <option value="rolling_average">Rolling average (Model A)</option>
                     <option value="arima">ARIMA(1,1,1) (Model B)</option>
+                    <option value="lightgbm">LightGBM, global model (Model C)</option>
                   </select>
                 </div>
                 <div className="input-group">
@@ -809,19 +835,24 @@ export default function Forecasting() {
                   <span className="input-hint">A deterministic sample is used when more series are eligible.</span>
                 </div>
                 <div className="input-group">
-                  <label className="input-label" htmlFor="forecast-window">{model === "arima" ? "Fallback window" : "History window"}</label>
+                  <label className="input-label" htmlFor="forecast-window">{model === "rolling_average" ? "History window" : "Fallback window"}</label>
                   <select id="forecast-window" className="select" value={windowDays} onChange={event => setWindowDays(Number(event.target.value))}>
                     {WINDOW_OPTIONS.map(days => <option key={days} value={days}>{days} days</option>)}
                   </select>
                   {model === "arima" && <span className="input-hint">Used only for series that need fallback.</span>}
+                  {model === "lightgbm" && <span className="input-hint">Used for every series only if the history is too short to train.</span>}
                 </div>
-                {model === "arima" && (
+                {model !== "rolling_average" && (
                   <div className="input-group">
-                    <label className="input-label" htmlFor="forecast-history">ARIMA training history</label>
+                    <label className="input-label" htmlFor="forecast-history">{model === "arima" ? "ARIMA training history" : "LightGBM training history"}</label>
                     <select id="forecast-history" className="select" value={historyDays} onChange={event => setHistoryDays(Number(event.target.value))}>
-                      {HISTORY_OPTIONS.map(days => <option key={days} value={days}>{days} days</option>)}
+                      {(model === "arima" ? HISTORY_OPTIONS : LIGHTGBM_HISTORY_OPTIONS).map(days => <option key={days} value={days}>{days} days</option>)}
                     </select>
-                    <span className="input-hint">Uses at most the selected trailing calendar days.</span>
+                    <span className="input-hint">
+                      {model === "arima"
+                        ? "Uses at most the selected trailing calendar days."
+                        : "Two years gives the model a full year of history for every training origin."}
+                    </span>
                   </div>
                 )}
                 {model === "arima" && (
@@ -868,7 +899,7 @@ export default function Forecasting() {
           <div className="card-body">
             <h2 className="section-title">M5 benchmark evaluation</h2>
             <p className="muted" style={{ margin: "-6px 0 18px" }}>
-              Uses the fixed M5 28-day competition horizon. Training and holdout dates are locked so future demand cannot enter the model.
+              Uses the fixed M5 28-day competition horizon. Training and holdout dates are locked so future demand cannot enter any model. LightGBM, seasonal naive, three moving averages, and ARIMA are scored on the same series and days. The <Link to="/demand">Demand Dashboard</Link> reads the saved report.
             </p>
             <form onSubmit={runM5Evaluation}>
               <fieldset disabled={isForecastActionRunning} style={{ border: 0, padding: 0, margin: 0 }}>
@@ -887,9 +918,9 @@ export default function Forecasting() {
                       setM5SeriesLimit(nextLimit);
                       setM5ArimaLimit(current => Math.min(current, nextLimit));
                     }}>
-                      {[50, 100, 250].map(size => <option key={size} value={size}>{size} series</option>)}
+                      {[50, 100, 250, 500, 1000].map(size => <option key={size} value={size}>{formatNumber(size)} series</option>)}
                     </select>
-                    <span className="input-hint">A deterministic sample is disclosed in the saved report.</span>
+                    <span className="input-hint">LightGBM learns from every selected series at once. A deterministic sample is disclosed in the saved report.</span>
                   </div>
                   <div className="input-group">
                     <label className="input-label" htmlFor="m5-arima-limit">Maximum ARIMA fits</label>
@@ -923,7 +954,7 @@ export default function Forecasting() {
         <div className="card-body">
           <h2 className="section-title">Compare models on historical demand</h2>
           <p className="muted" style={{ margin: "-6px 0 18px" }}>
-            All four models use the same training cutoff and holdout dates. Their per-product predictions are saved with model names and generation timestamps.
+            All six models use the same training cutoff and holdout dates. Their per-product predictions are saved with model names and generation timestamps.
           </p>
           <form onSubmit={compareModels}>
           <fieldset disabled={isForecastActionRunning} style={{ border: 0, padding: 0, margin: 0 }}>
@@ -1013,7 +1044,7 @@ export default function Forecasting() {
               <table>
                 <thead><tr><th>Model</th><th>MAE ↓</th><th>RMSE ↓</th><th>WAPE ↓</th><th>Series handled</th></tr></thead>
                 <tbody>
-                  {COMPARISON_MODELS.map(({ key, label }) => (
+                  {COMPARISON_MODELS.filter(({ key }) => comparison.metrics?.[key]).map(({ key, label }) => (
                     <tr key={key}>
                       <td style={{ fontWeight: 600 }}>
                         {label}
@@ -1024,7 +1055,11 @@ export default function Forecasting() {
                       <td>{formatMetric(comparison.metrics[key].wape_pct, "%")}</td>
                       <td>{key === "arima_with_fallback"
                         ? `${formatNumber(comparison.arima_series_processed)} ARIMA · ${formatNumber(comparison.fallback_series_processed)} fallback`
-                        : formatNumber(comparison.sampled_series)}</td>
+                        : key === "lightgbm" && comparison.lightgbm?.used_fallback
+                          ? `${formatNumber(comparison.sampled_series)} on the 7-day fallback (${String(comparison.lightgbm.fallback_reason || "").replaceAll("_", " ")})`
+                          : key === "lightgbm"
+                            ? `${formatNumber(comparison.sampled_series)} in one model`
+                            : formatNumber(comparison.sampled_series)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1068,7 +1103,7 @@ export default function Forecasting() {
             {m5Evaluation?.metrics ? (
               <div className="table-container">
                 <table>
-                  <thead><tr><th>Model</th><th>MAE ↓</th><th>RMSE ↓</th><th>WAPE ↓</th><th>Bias</th><th>MASE ↓</th><th>Zero-demand holdouts</th></tr></thead>
+                  <thead><tr><th>Model</th><th>MAE ↓</th><th>RMSE ↓</th><th>WAPE ↓</th><th>Bias</th><th>MASE ↓</th><th>RMSSE ↓</th><th>Zero-demand holdouts</th></tr></thead>
                   <tbody>
                     {COMPARISON_MODELS.map(({ key, label }) => {
                       const metrics = m5Evaluation.metrics[key];
@@ -1084,6 +1119,7 @@ export default function Forecasting() {
                           <td>{formatMetric(metrics.wape_pct, "%")}</td>
                           <td>{formatMetric(metrics.bias)}</td>
                           <td>{formatMetric(metrics.mase)}</td>
+                          <td>{formatMetric(metrics.rmsse)}</td>
                           <td>{formatNumber(metrics.zero_demand_series)}</td>
                         </tr>
                       );
@@ -1096,7 +1132,7 @@ export default function Forecasting() {
             ) : null}
             {m5Evaluation?.metrics && (
               <p className="muted" style={{ margin: "12px 0 0", fontSize: "0.75rem" }}>
-                WAPE is pooled across the report; each product with no holdout demand is shown separately below with WAPE unavailable. Bias is mean prediction minus actual, so positive values overpredict. MASE is the average defined per-series score against a one-step naïve in-sample baseline.
+                WAPE is pooled across the report; each product with no holdout demand is shown separately below with WAPE unavailable. Bias is mean prediction minus actual, so positive values overpredict. MASE is the average defined per-series score against a one-step naïve in-sample baseline. RMSSE is the M5 competition's scaled squared error, averaged over series. The <Link to="/demand">Demand Dashboard</Link> adds confidence intervals, error by horizon, and results by demand pattern.
               </p>
             )}
             {m5Evaluation?.fallback_reasons && Object.keys(m5Evaluation.fallback_reasons).length > 0 && (
@@ -1121,7 +1157,7 @@ export default function Forecasting() {
               <>
                 <div className="table-container">
                   <table>
-                    <thead><tr><th>Product</th><th>Warehouse</th><th>Model</th><th>Actual demand</th><th>MAE</th><th>RMSE</th><th>WAPE</th><th>Bias</th><th>MASE</th><th>Holdout</th><th>Generated</th></tr></thead>
+                    <thead><tr><th>Product</th><th>Warehouse</th><th>Model</th><th>Actual demand</th><th>MAE</th><th>RMSE</th><th>WAPE</th><th>Bias</th><th>MASE</th><th>RMSSE</th><th>Holdout</th><th>Generated</th></tr></thead>
                     <tbody>
                       {m5EvaluationRows.map(row => (
                         <tr key={row.id}>
@@ -1145,6 +1181,7 @@ export default function Forecasting() {
                             : formatMetric(row.wape_pct, "%")}</td>
                           <td>{formatMetric(row.bias)}</td>
                           <td>{formatMetric(row.mase)}</td>
+                          <td>{formatMetric(row.rmsse)}</td>
                           <td>{row.zero_demand_holdout ? <span className="badge badge-warning">No test demand</span> : <span className="badge badge-success">Scored</span>}</td>
                           <td style={{ whiteSpace: "nowrap" }}>{formatTimestamp(row.generated_at)}</td>
                         </tr>

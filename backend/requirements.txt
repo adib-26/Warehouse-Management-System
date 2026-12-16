@@ -10,3 +10,6 @@ PyMySQL==1.1.1
 DBUtils==3.1.2
 cryptography==50.0.2
 statsmodels==0.15.0
+numpy==2.4.6
+lightgbm==4.7.0
+

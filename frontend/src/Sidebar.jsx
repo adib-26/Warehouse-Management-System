@@ -49,6 +49,7 @@ export default function Sidebar({ onNavigate }) {
         <div className="sidebar-section">
           <div className="sidebar-label">Reports</div>
           <NavLink to="/activity" className={linkClasses} onClick={handleNavigate}>Activity Log</NavLink>
+          <NavLink to="/demand" className={linkClasses} onClick={handleNavigate}>Demand Dashboard</NavLink>
           <NavLink to="/forecasts" className={linkClasses} onClick={handleNavigate}>Forecasts</NavLink>
           <NavLink to="/audit" className={linkClasses} onClick={handleNavigate}>Audit Log</NavLink>
         </div>

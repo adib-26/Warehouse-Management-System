@@ -50,12 +50,16 @@ services:
       UPLOAD_DIR: /data/uploads
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-*}
       FORECAST_ASYNC: ${FORECAST_ASYNC:-1}
+      # The container gets one CPU, so more LightGBM threads only contend.
+      LIGHTGBM_NUM_THREADS: ${LIGHTGBM_NUM_THREADS:-1}
     security_opt:
       - no-new-privileges:true
     read_only: true
     tmpfs:
       - /tmp
-    mem_limit: 1g
+    # A 1,000-series LightGBM benchmark peaks near 700 MB while its features
+    # are binned, on top of the API itself.
+    mem_limit: 2g
     cpus: "1.0"
     volumes:
       - warehouse-data:/data

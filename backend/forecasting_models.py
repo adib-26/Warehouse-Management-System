@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 ARIMA_ORDER = (1, 1, 1)
 ARIMA_MIN_HISTORY_DAYS = 90
 ARIMA_MIN_NONZERO_DAYS = 10
+SEASONAL_NAIVE_DAYS = 7
 MAX_FORECAST_QUANTITY = 9_999_999_999.99
 
 # warnings.catch_warnings() swaps process-wide state. FastAPI runs requests in
@@ -46,6 +47,27 @@ def rolling_average_forecast(
     divisor = max(1, len(recent))
     prediction = round(sum(recent) / divisor, 2)
     return (prediction,) * forecast_days
+
+
+def seasonal_naive_forecast(
+    sales,
+    forecast_days: int,
+    season_days: int = SEASONAL_NAIVE_DAYS,
+) -> tuple[float, ...]:
+    """Repeat the last full season, so each day copies the same weekday last week.
+
+    This is the M5 competition's sNaive benchmark. A history shorter than one
+    season has no same-weekday value, so it repeats the mean of the days it has.
+    """
+    if forecast_days < 1:
+        raise ValueError("forecast_days must be positive")
+    if season_days < 1:
+        raise ValueError("season_days must be positive")
+    values = [float(value) for value in sales]
+    if len(values) < season_days:
+        return rolling_average_forecast(values, forecast_days, season_days)
+    season = values[-season_days:]
+    return tuple(round(season[offset % season_days], 2) for offset in range(forecast_days))
 
 
 def rolling_average_fallback(
