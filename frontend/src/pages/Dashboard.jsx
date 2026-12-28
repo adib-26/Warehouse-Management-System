@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { authFetch } from "../api";
 import { actionLabel, formatDelta, formatQuantity, formatShortDateTime, parseApiDate } from "../format";
 import PageHeader from "../components/PageHeader";
+import { AnimatedNumber, FadeItem, GrowBar, Stagger } from "../motion";
 
 const PLACEHOLDER = "—";
 const LOW_STOCK_PREVIEW = 5;
@@ -18,7 +19,7 @@ function fillPercent(quantity, threshold) {
 
 /** Figures render as dashes until they arrive, so the band keeps its height. */
 function figure(value) {
-  return value === undefined || value === null ? PLACEHOLDER : formatQuantity(value);
+  return value === undefined || value === null ? PLACEHOLDER : <AnimatedNumber value={value} />;
 }
 
 function ArrowIcon() {
@@ -37,24 +38,24 @@ function SummaryBand({ stats, activityDays }) {
   const short = Number(stats?.low_stock_count) > 0;
   return (
     <section className="summary-band" aria-label="Stock summary">
-      <dl className="summary-band__grid">
-        <div className="summary-cell">
+      <Stagger as="dl" className="summary-band__grid">
+        <FadeItem as="div" className="summary-cell">
           <dt className="summary-cell__label">Total products</dt>
           <dd className="summary-cell__value">
             <Link className="summary-cell__metric-link" to="/products" aria-label="View all products">
               {figure(stats?.total_products)}
             </Link>
           </dd>
-        </div>
-        <div className="summary-cell">
+        </FadeItem>
+        <FadeItem as="div" className="summary-cell">
           <dt className="summary-cell__label">Stock units</dt>
           <dd className="summary-cell__value">
             <Link className="summary-cell__metric-link" to="/products" aria-label="View stock products">
               {figure(stats?.total_stock)}
             </Link>
           </dd>
-        </div>
-        <div className={`summary-cell${short ? " summary-cell--alarm" : ""}`}>
+        </FadeItem>
+        <FadeItem as="div" className={`summary-cell${short ? " summary-cell--alarm" : ""}`}>
           <dt className="summary-cell__label">Low stock items</dt>
           <dd className="summary-cell__value">
             <Link className="summary-cell__metric-link" to="/products?low_stock=true" aria-label="View low stock items">
@@ -68,25 +69,25 @@ function SummaryBand({ stats, activityDays }) {
               </span>
             </dd>
           )}
-        </div>
-        <div className="summary-cell">
+        </FadeItem>
+        <FadeItem as="div" className="summary-cell">
           <dt className="summary-cell__label">Activity, {activityDays} days</dt>
           <dd className="summary-cell__value">
             <Link className="summary-cell__metric-link" to="/activity" aria-label="View recent activity">
               {figure(stats?.recent_activity)}
             </Link>
           </dd>
-        </div>
-      </dl>
+        </FadeItem>
+      </Stagger>
     </section>
   );
 }
 
 function LowStockLedger({ items }) {
   return (
-    <ul className="stock-ledger">
+    <Stagger as="ul" className="stock-ledger">
       {items.map(p => (
-        <li key={p.id}>
+        <FadeItem as="li" key={p.id}>
           <Link
             className="stock-ledger__row"
             to={`/products?q=${encodeURIComponent(p.sku)}&low_stock=true`}
@@ -99,7 +100,7 @@ function LowStockLedger({ items }) {
             <span className="stock-ledger__level">
               {/* Decorative: the same figures follow as text. */}
               <span className="meter" aria-hidden="true">
-                <span className="meter__fill" style={{ width: `${fillPercent(p.quantity, p.low_stock)}%` }} />
+                <GrowBar axis="x" className="meter__fill" style={{ width: `${fillPercent(p.quantity, p.low_stock)}%` }} />
               </span>
               <span className="stock-ledger__qty">
                 {formatQuantity(p.quantity)}
@@ -107,21 +108,21 @@ function LowStockLedger({ items }) {
               </span>
             </span>
           </Link>
-        </li>
+        </FadeItem>
       ))}
-    </ul>
+    </Stagger>
   );
 }
 
 function ActivityTimeline({ items }) {
   return (
-    <ol className="timeline">
+    <Stagger as="ol" className="timeline">
       {items.map((item, index) => {
         const delta = Number(item.delta);
         const direction = delta > 0 ? "up" : delta < 0 ? "down" : "flat";
         const when = parseApiDate(item.created_at);
         return (
-          <li key={item.id ?? index}>
+          <FadeItem as="li" key={item.id ?? index}>
             <Link className="timeline__item" to={`/products?q=${encodeURIComponent(item.sku || item.name)}`} aria-label={`View product ${item.name}`}>
               <span className="timeline__name">{item.name}</span>
               <span className={`timeline__delta ledger-num--${direction}`}>
@@ -138,10 +139,10 @@ function ActivityTimeline({ items }) {
                 )}
               </span>
             </Link>
-          </li>
+          </FadeItem>
         );
       })}
-    </ol>
+    </Stagger>
   );
 }
 
@@ -180,7 +181,10 @@ function ActivityBars({ days, range, selectedDay, onSelect }) {
             onClick={() => onSelect(selected ? null : day.date)}
           >
             <span className="activity-chart__bar" aria-hidden="true">
-              <span style={{ height: `${day.total ? Math.max(8, (day.total / max) * 100) : 0}%` }} />
+              <GrowBar
+                delay={index * 0.025}
+                style={{ height: `${day.total ? Math.max(8, (day.total / max) * 100) : 0}%` }}
+              />
             </span>
             <span className="activity-chart__label">
               {showLabel ? (range === 30 ? dateKeyLabel(day.date, { day: "numeric" }) : day.label) : ""}
@@ -287,8 +291,8 @@ export default function Dashboard() {
       <SummaryBand stats={stats} activityDays={activityDays} />
 
       {/* Top-aligned so the shorter panel does not stretch to the timeline's height. */}
-      <div className="grid-2" style={{ alignItems: "start" }}>
-        <section className="panel" aria-labelledby="dashboard-low-stock">
+      <Stagger as="div" className="grid-2" style={{ alignItems: "start" }}>
+        <FadeItem as="section" className="panel" aria-labelledby="dashboard-low-stock">
           <div className="panel__head">
             <h2 className="panel__title" id="dashboard-low-stock">Low stock</h2>
             {lowStock.total > LOW_STOCK_PREVIEW && (
@@ -302,9 +306,9 @@ export default function Dashboard() {
               <LowStockLedger items={lowStock.items} />
             )}
           </div>
-        </section>
+        </FadeItem>
 
-        <section className="panel" aria-labelledby="dashboard-activity">
+        <FadeItem as="section" className="panel" aria-labelledby="dashboard-activity">
           <div className="panel__head">
             <h2 className="panel__title" id="dashboard-activity">Recent activity</h2>
             <Link className="panel__link" to="/activity">Full log</Link>
@@ -330,7 +334,7 @@ export default function Dashboard() {
               <span className="panel__count" role="status">
                 {selectedActivityDay
                   ? `${selectedActivityDay.total} movement${selectedActivityDay.total === 1 ? "" : "s"} · ${selectedActivityDay.label}`
-                  : `${figure(stats?.recent_activity)} movements in ${activityDays} days`}
+                  : `${stats?.recent_activity === undefined || stats?.recent_activity === null ? PLACEHOLDER : formatQuantity(stats.recent_activity)} movements in ${activityDays} days`}
               </span>
             </div>
             <ActivityBars
@@ -362,8 +366,8 @@ export default function Dashboard() {
               </div>
             )}
           </div>
-        </section>
-      </div>
+        </FadeItem>
+      </Stagger>
     </section>
   );
 }

@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion as Motion } from "motion/react";
 import Dialog from "./Dialog";
+import { ease } from "../motionTokens";
 
 const ToastContext = createContext(null);
 const ConfirmContext = createContext(null);
@@ -50,8 +52,13 @@ function ToastItem({ toast, onDismiss }) {
 
   // Errors and warnings interrupt (assertive); routine feedback is polite.
   return (
-    <div
-      className={`toast toast--${type}${toast.leaving ? " toast--leaving" : ""}`}
+    <Motion.div
+      layout
+      className={`toast toast--${type}`}
+      initial={{ opacity: 0, x: 18 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: 18 }}
+      transition={{ duration: 0.2, ease }}
       onMouseEnter={stop}
       onMouseLeave={start}
       onFocus={stop}
@@ -68,7 +75,7 @@ function ToastItem({ toast, onDismiss }) {
           <path d="M18 6 6 18M6 6l12 12" />
         </svg>
       </button>
-    </div>
+    </Motion.div>
   );
 }
 
@@ -80,8 +87,7 @@ export function FeedbackProvider({ children }) {
   /* ------------------------------------------------------------- toasts */
 
   const dismiss = useCallback((id) => {
-    setToasts((list) => list.map((t) => (t.id === id ? { ...t, leaving: true } : t)));
-    window.setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), 190);
+    setToasts((list) => list.filter((t) => t.id !== id));
   }, []);
 
   const push = useCallback((message, type = "info", options = {}) => {
@@ -138,9 +144,11 @@ export function FeedbackProvider({ children }) {
           ))}
         </div>
         <div className="toast-region" role="region" aria-label="Notifications">
-          {toasts.map((toast) => (
-            <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} />
-          ))}
+          <AnimatePresence initial={false}>
+            {toasts.map((toast) => (
+              <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} />
+            ))}
+          </AnimatePresence>
         </div>
 
         <Dialog

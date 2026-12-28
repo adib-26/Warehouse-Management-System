@@ -1,5 +1,6 @@
 import React, { Suspense } from "react";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { AnimatePresence, motion as Motion } from "motion/react";
 import Sidebar from "./Sidebar";
 import ErrorBoundary from "./ErrorBoundary";
 import ThemeToggle from "./components/ThemeToggle";
@@ -7,6 +8,7 @@ import BrandMark from "./components/BrandMark";
 import { FeedbackProvider } from "./components/FeedbackProvider";
 import { AuthProvider, useAuth } from "./AuthContext";
 import { API_ROOT } from "./api";
+import { PageMotion } from "./motion";
 import Login from "./pages/Login";
 
 const Dashboard = React.lazy(() => import("./pages/Dashboard"));
@@ -96,7 +98,7 @@ function NavDrawer({ open, onClose }) {
             </svg>
           </button>
         </div>
-        <Sidebar onNavigate={onClose} />
+        <Sidebar onNavigate={onClose} tapeId="nav-tape-drawer" />
       </div>
     </dialog>
   );
@@ -135,12 +137,16 @@ function AppShell() {
 
   if (loading) {
     return (
-      <div style={{ minHeight: "100vh", display: "grid", placeItems: "center" }}>
+      <Motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        style={{ minHeight: "100vh", display: "grid", placeItems: "center" }}
+      >
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <div className="spinner" />
           <span className="muted">Loading...</span>
         </div>
-      </div>
+      </Motion.div>
     );
   }
 
@@ -182,42 +188,44 @@ function AppShell() {
 
       <div className="app-shell">
         <aside className="sidebar">
-          <Sidebar />
+          <Sidebar tapeId="nav-tape-desktop" />
         </aside>
 
         <main id="main" className="app-main">
-          <ErrorBoundary key={location.pathname}>
-            <Suspense fallback={<PageFallback />}>
-              <div className="route-view" key={location.pathname}>
-                <Routes>
-                  <Route path="/" element={<Navigate to="/dashboard" replace />} />
-                  <Route path="/login" element={<Navigate to="/dashboard" replace />} />
-                  <Route path="/dashboard" element={<PermissionRoute module="reports"><Dashboard /></PermissionRoute>} />
-                  <Route path="/products" element={<PermissionRoute module="products"><Products /></PermissionRoute>} />
-                  <Route path="/stock" element={<PermissionRoute module="stock"><Stock /></PermissionRoute>} />
-                  <Route path="/inbound" element={<PermissionRoute module="inbound"><Inbound /></PermissionRoute>} />
-                  <Route path="/outbound" element={<PermissionRoute module="outbound"><Outbound /></PermissionRoute>} />
-                  <Route path="/warehouses" element={<PermissionRoute module="outbound"><Warehouses /></PermissionRoute>} />
-                  <Route path="/suppliers" element={<PermissionRoute module="suppliers"><Suppliers /></PermissionRoute>} />
-                  <Route path="/customers" element={<PermissionRoute module="customers"><Customers /></PermissionRoute>} />
-                  <Route path="/activity" element={<PermissionRoute module="reports"><Activity /></PermissionRoute>} />
-                  <Route path="/forecasts" element={<PermissionRoute module="reports"><Forecasting /></PermissionRoute>} />
-                  <Route path="/demand" element={<PermissionRoute module="reports"><DemandDashboard /></PermissionRoute>} />
-                  <Route path="/users" element={<PermissionRoute module="admin"><Users /></PermissionRoute>} />
-                  <Route path="/permissions" element={<PermissionRoute module="admin"><Permissions /></PermissionRoute>} />
-                  <Route path="/audit" element={<PermissionRoute module="reports"><AuditLog /></PermissionRoute>} />
-                  <Route path="*" element={
-                    <div className="card">
-                      <div className="card-body empty-state">
-                        <h2 style={{ margin: "0 0 8px", fontSize: "1.25rem" }}>Page not found</h2>
-                        <p className="muted">The page you requested does not exist.</p>
+          <AnimatePresence mode="wait">
+            <PageMotion key={location.pathname}>
+              <ErrorBoundary>
+                <Suspense fallback={<PageFallback />}>
+                  <Routes location={location}>
+                    <Route path="/" element={<Navigate to="/dashboard" replace />} />
+                    <Route path="/login" element={<Navigate to="/dashboard" replace />} />
+                    <Route path="/dashboard" element={<PermissionRoute module="reports"><Dashboard /></PermissionRoute>} />
+                    <Route path="/products" element={<PermissionRoute module="products"><Products /></PermissionRoute>} />
+                    <Route path="/stock" element={<PermissionRoute module="stock"><Stock /></PermissionRoute>} />
+                    <Route path="/inbound" element={<PermissionRoute module="inbound"><Inbound /></PermissionRoute>} />
+                    <Route path="/outbound" element={<PermissionRoute module="outbound"><Outbound /></PermissionRoute>} />
+                    <Route path="/warehouses" element={<PermissionRoute module="outbound"><Warehouses /></PermissionRoute>} />
+                    <Route path="/suppliers" element={<PermissionRoute module="suppliers"><Suppliers /></PermissionRoute>} />
+                    <Route path="/customers" element={<PermissionRoute module="customers"><Customers /></PermissionRoute>} />
+                    <Route path="/activity" element={<PermissionRoute module="reports"><Activity /></PermissionRoute>} />
+                    <Route path="/forecasts" element={<PermissionRoute module="reports"><Forecasting /></PermissionRoute>} />
+                    <Route path="/demand" element={<PermissionRoute module="reports"><DemandDashboard /></PermissionRoute>} />
+                    <Route path="/users" element={<PermissionRoute module="admin"><Users /></PermissionRoute>} />
+                    <Route path="/permissions" element={<PermissionRoute module="admin"><Permissions /></PermissionRoute>} />
+                    <Route path="/audit" element={<PermissionRoute module="reports"><AuditLog /></PermissionRoute>} />
+                    <Route path="*" element={
+                      <div className="card">
+                        <div className="card-body empty-state">
+                          <h2 style={{ margin: "0 0 8px", fontSize: "1.25rem" }}>Page not found</h2>
+                          <p className="muted">The page you requested does not exist.</p>
+                        </div>
                       </div>
-                    </div>
-                  } />
-                </Routes>
-              </div>
-            </Suspense>
-          </ErrorBoundary>
+                    } />
+                  </Routes>
+                </Suspense>
+              </ErrorBoundary>
+            </PageMotion>
+          </AnimatePresence>
         </main>
       </div>
 

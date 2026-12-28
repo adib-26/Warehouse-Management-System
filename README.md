@@ -102,7 +102,7 @@ The matrix is editable. A person who can write Administration can manage only ac
 
 | Part | Choice |
 | --- | --- |
-| Interface | React 19, Vite, React Router 7 |
+| Interface | React 19, Vite, React Router 7, Motion |
 | API | FastAPI, Uvicorn, REST under `/v1` |
 | Auth | JWT (PyJWT) and bcrypt |
 | Database | MySQL Community Edition 8.4 |

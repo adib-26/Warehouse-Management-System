@@ -330,27 +330,32 @@ code, kbd, samp, pre, .mono {
   text-decoration: none;
   font-size: 0.875rem;
   font-weight: 500;
+  isolation: isolate;
   transition: background var(--transition), color var(--transition);
   margin: 1px 0;
 }
 .nav-item:hover { background: var(--hover-surface); color: var(--text-primary); }
-/* Active page: a hazard-yellow block behind black text, like a strip of
-   floor tape. Yellow on white is only ~1.5:1, so a 1px ink edge (an inset
-   ring, so the item does not change size) keeps the block distinct. */
-.nav-item.active,
-.nav-item.active:hover {
+.nav-item__tape {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
   background: var(--brand);
-  color: var(--brand-ink);
-  font-weight: 700;
   box-shadow: inset 0 0 0 1px var(--brand-ink);
 }
-
-/* ===== Route entry animation ===== */
-@keyframes route-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to   { opacity: 1; transform: none; }
+.nav-item__label { position: relative; z-index: 1; }
+/* Active page: a hazard-yellow block behind black text, like a strip of
+   floor tape. The tape itself is a shared layout element so it can slide
+   between items. Yellow on white is only ~1.5:1, so a 1px ink edge keeps
+   the block distinct. */
+.nav-item.active,
+.nav-item.active:hover {
+  background: transparent;
+  color: var(--brand-ink);
+  font-weight: 700;
 }
-.route-view { animation: route-in 0.28s ease both; }
+
+.route-view { min-width: 0; }
 
 /* ===== Cards: white label stock framed by an ink rule ===== */
 .card {
@@ -801,7 +806,7 @@ tbody tr:hover td { background: var(--row-hover); }
   background: var(--paper);
   overflow: hidden;
 }
-.meter__fill { display: block; height: 100%; background: var(--red); }
+.meter__fill { display: block; height: 100%; background: var(--red); transform-origin: left center; }
 @media (forced-colors: active) {
   .meter__fill { background: CanvasText; }
 }
@@ -1115,14 +1120,6 @@ dialog::backdrop {
   .toast { border: 1px solid CanvasText; border-inline-start-width: 5px; }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  @keyframes toast-in {
-    from { opacity: 0; transform: translateX(16px); }
-    to   { opacity: 1; transform: none; }
-  }
-  .toast { animation: toast-in 0.22s ease both; }
-  .toast--leaving { animation: toast-in 0.18s ease reverse both; }
-}
 
 /* ===== Muted text ===== */
 .muted { color: var(--muted); font-size: 0.875rem; }
@@ -1395,6 +1392,7 @@ dialog::backdrop {
   width: min(100%, 24px);
   min-height: 0;
   background: var(--ink);
+  transform-origin: center bottom;
   transition: height var(--transition), background var(--transition);
 }
 .activity-chart__day[aria-pressed="true"] .activity-chart__bar > span { background: var(--brand); }
@@ -1623,7 +1621,13 @@ dialog::backdrop {
   border: 2px solid var(--border);
   border-top-color: var(--ink);
   border-radius: 50%;
-  animation: spin 0.6s linear infinite;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .spinner { animation: spin 0.6s linear infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Keep a slow spin so the busy state is still visible. */
+  .spinner { animation: spin 1.8s linear infinite; }
 }
 
 /* ===== Forecast workspace navigation ===== */
@@ -2005,7 +2009,7 @@ th.num { text-align: right; }
 .bar-list__label { font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar-list__detail { margin-left: 6px; color: var(--muted); }
 .bar-list__track { height: 10px; background: var(--hover-surface); border-radius: 1px; }
-.bar-list__fill { display: block; height: 100%; background: var(--chart-color, var(--ink)); border-radius: 1px; }
+.bar-list__fill { display: block; height: 100%; background: var(--chart-color, var(--ink)); border-radius: 1px; transform-origin: left center; }
 .bar-list__row.chart-tone--muted .bar-list__fill { background: var(--ink); opacity: 0.55; }
 .bar-list__value { font-family: var(--font-mono); font-size: 0.76rem; text-align: right; font-variant-numeric: tabular-nums; }
 
@@ -2027,7 +2031,7 @@ th.num { text-align: right; }
   height: var(--column-chart-height, 168px);
   background: var(--hover-surface);
 }
-.column-chart__bar > span { display: block; width: min(100%, 36px); background: var(--ink); opacity: 0.7; }
+.column-chart__bar > span { display: block; width: min(100%, 36px); background: var(--ink); opacity: 0.7; transform-origin: center bottom; }
 .column-chart__item.is-emphasis .column-chart__bar > span { background: var(--chart-challenger); opacity: 1; }
 .column-chart__label { font-family: var(--font-mono); font-size: 0.7rem; color: var(--muted); }
 .sparkline { display: block; }
@@ -2065,12 +2069,13 @@ th.num { text-align: right; }
   .card-body { padding: 16px; }
 }
 
-/* ===== Reduced motion ===== */
+/* ===== Reduced motion =====
+   Drop spatial movement. Colour and opacity stay so state changes remain
+   visible. Motion for React honours the same preference through MotionConfig. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
-    scroll-behavior: auto !important;
-  }
+  html { scroll-behavior: auto; }
+  .btn:active { transform: none; }
+  .app-dialog,
+  .drawer { transform: none; }
+  .login__edge { transform: none; }
 }

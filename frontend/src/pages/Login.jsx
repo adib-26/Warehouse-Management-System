@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { motion as Motion } from "motion/react";
 import { useAuth } from "../AuthContext";
 import BrandMark from "../components/BrandMark";
 import InlineAlert from "../components/InlineAlert";
 import ThemeToggle from "../components/ThemeToggle";
+import { ease, fadeUp, stagger } from "../motionTokens";
 
 export default function Login() {
   const { login, sessionError } = useAuth();
@@ -34,17 +36,24 @@ export default function Login() {
   };
 
   return (
-    <div className="login">
-      <header className="login__brand">
+    <Motion.div className="login" initial="hidden" animate="show" variants={stagger}>
+      <Motion.header className="login__brand" variants={fadeUp} transition={{ duration: 0.36, ease }}>
         <BrandMark size={76} />
         <p className="login__wordmark">
           <span className="wordmark__nova">Nova</span><span className="wordmark__ledger">Ledger</span>
         </p>
         <p className="login__tagline">Warehouse management</p>
-        <div className="hazard-stripe login__edge" aria-hidden="true" />
-      </header>
+        <Motion.div
+          className="hazard-stripe login__edge"
+          aria-hidden="true"
+          initial={{ scaleY: 0 }}
+          animate={{ scaleY: 1 }}
+          transition={{ duration: 0.45, delay: 0.12, ease }}
+          style={{ transformOrigin: "top center" }}
+        />
+      </Motion.header>
 
-      <main className="login__main">
+      <Motion.main className="login__main" variants={fadeUp} transition={{ duration: 0.36, ease }}>
         <div className="login__theme"><ThemeToggle /></div>
         <div className="login__box">
           <h1 className="login__title">Sign in</h1>
@@ -89,12 +98,18 @@ export default function Login() {
                 placeholder="Only if your account uses one"
               />
             </div>
-            <button type="submit" className="btn btn-primary" disabled={submitting || !username || !password} style={{ marginTop: 6 }}>
+            <Motion.button
+              type="submit"
+              className="btn btn-primary"
+              disabled={submitting || !username || !password}
+              style={{ marginTop: 6 }}
+              whileTap={submitting ? undefined : { scale: 0.985 }}
+            >
               {submitting ? "Signing in..." : "Sign In"}
-            </button>
+            </Motion.button>
           </form>
         </div>
-      </main>
-    </div>
+      </Motion.main>
+    </Motion.div>
   );
 }
